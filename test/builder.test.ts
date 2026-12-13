@@ -1,0 +1,199 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { fromScenario, newDraft, toPreviewScenario, toYaml, uniqueId, type Draft } from "../src/builder/draft.ts";
+import { History } from "../src/builder/history.ts";
+import { findIssues } from "../src/builder/issues.ts";
+import { simplify } from "../src/builder/simplify.ts";
+import {
+  CATALOGUE, cotType, describeType, findSymbol, parseCotType, PINNED, searchSymbols, sidcFor, withAffiliation,
+} from "../src/builder/symbols.ts";
+import { distance, resolve } from "../src/geo.ts";
+import { parseScenario } from "../src/scenario.ts";
+import { snapshotAt } from "../src/snapshot.ts";
+import { readScenarioZip, writeScenarioZip } from "../src/zip.ts";
+
+const home = { lat: 27.95, lon: -82.46 };
+const at = (east: number, north: number) => resolve({ east, north }, home);
+
+function sampleDraft(): Draft {
+  const d = newDraft("Night convoy");
+  d.sides = [{ id: "convoy", name: "Convoy", color: "#3fa7ff" }];
+  d.actors.push({
+    id: "lead",
+    callsign: "LEAD",
+    type: "a-f-G-E-V",
+    appear: 30,
+    side: "convoy",
+    team: { role: "Team Lead", color: "Cyan" },
+    path: { speed: 10, end: "reverse", points: [{ ...at(0, 0) }, { ...at(500, 0), wait: 60, speed: 5 }, { ...at(500, 500) }] },
+  });
+  d.actors.push({
+    id: "uav",
+    callsign: "RAVEN",
+    type: "a-f-A-M-F-Q",
+    appear: 0,
+    path: { speed: 40, end: "loop", points: [{ ...at(-200, -200) }, { ...at(800, -200) }, { ...at(800, 800) }] },
+  });
+  d.markers.push({ id: "cp", callsign: "CP 1", type: "b-m-p-c", ...at(500, 0), at: 10, until: 600, side: "convoy" });
+  d.cues.push({ id: "c1", name: "Convoy halts", at: 80 });
+  return d;
+}
+
+describe("symbols", () => {
+  it("covers the whole 2525C warfighting set, air included", () => {
+    expect(CATALOGUE.length).toBeGreaterThan(860);
+    expect(searchSymbols("uav")[0]).toMatchObject({ dimension: "A", fn: "MFQ" });
+    expect(searchSymbols("helicopter").some((s) => s.fn === "MH")).toBe(true);
+    expect(searchSymbols("hostile ambulance")).toEqual([]); // Affiliation is chosen separately
+    for (const [dim, fn] of PINNED) expect(CATALOGUE.some((s) => s.dimension === dim && s.fn === fn), `${dim} ${fn}`).toBe(true);
+  });
+
+  it("turns symbols into CoT types and back", () => {
+    expect(cotType("h", "A", "MFQ")).toBe("a-h-A-M-F-Q");
+    expect(parseCotType("a-h-A-M-F-Q")).toEqual({ affiliation: "h", dimension: "A", fn: "MFQ" });
+    expect(parseCotType("b-m-p-s-m")).toBeNull();
+    expect(withAffiliation("a-f-G-U-C-I", "n")).toBe("a-n-G-U-C-I");
+    expect(sidcFor("a-f-A-M-F-Q")).toBe("SFAPMFQ--------");
+    expect(sidcFor("a-h-G-I-B")).toBe("SHGPIB----H----"); // installations get their frame modifier
+    expect(sidcFor("b-m-p-s-m")).toBeNull();
+    expect(findSymbol("a-u-G-E-V-U-A")?.name).toBe("Ambulance");
+    expect(describeType("a-h-A-M-F-Q")).toBe("Hostile · Air · Drone (RPV/UA)");
+    expect(describeType("b-m-p-w")).toBe("Waypoint");
+  });
+});
+
+describe("drawing Paths", () => {
+  it("keeps a freehand stroke within the tolerance with far fewer points", () => {
+    const stroke = Array.from({ length: 400 }, (_, i) => at(i * 2, 30 * Math.sin(i / 40)));
+    const kept = simplify(stroke, 5);
+    expect(kept.length).toBeLessThan(40);
+    expect(kept[0]).toEqual(stroke[0]);
+    expect(kept.at(-1)).toEqual(stroke.at(-1));
+    const straight = simplify([at(0, 0), at(50, 0.5), at(100, 0)], 5);
+    expect(straight).toHaveLength(2);
+  });
+});
+
+describe("drafts", () => {
+  it("export to a Scenario the Presenter app plays, and open again unchanged", () => {
+    const d = sampleDraft();
+    const yaml = toYaml(d);
+    expect(yaml).toContain("version: 2");
+    expect(yaml).toMatch(/- \{ lat: 27\.95, lon: -82\.46 \}/); // one waypoint per line
+    expect(yaml).toContain('appear: "+00:30"');
+    const s = parseScenario(yaml);
+    expect(s.actors[0].path.points[1]).toMatchObject({ wait: 60, speed: 5 });
+    expect(s.timeline[0].marker.until).toBe(600);
+
+    const back = fromScenario(s, { lat: 0, lon: 0 });
+    expect(back.sides).toEqual(d.sides);
+    expect(back.actors[0].side).toBe("convoy");
+    expect(back.markers[0].side).toBe("convoy");
+    expect(back.actors[0].team).toEqual({ role: "Team Lead", color: "Cyan" });
+    expect(toYaml({ ...back, id: d.id, updated: d.updated, cues: back.cues.map((c, i) => ({ ...c, id: d.cues[i].id })) })).toBe(yaml);
+  });
+
+  it("export a relocatable Scenario around its design Anchor", () => {
+    const d = { ...sampleDraft(), placement: "relocatable" as const, anchor: home };
+    const s = parseScenario(toYaml(d));
+    expect(s.actors[0].path.points[1]).toMatchObject({ east: 500, north: 0 });
+    // Opened again, it's placed back around its design Anchor.
+    const back = fromScenario(s, { lat: 0, lon: 0 });
+    expect(distance(back.actors[0].path.points[1], at(500, 0))).toBeLessThan(0.2);
+    // Without one, it goes where the Builder puts it.
+    const { builder: _, ...withoutAnchor } = s;
+    const placed = fromScenario(withoutAnchor, { lat: 10, lon: 10 });
+    expect(placed.anchor).toEqual({ lat: 10, lon: 10 });
+  });
+
+  it("travel as zip files", () => {
+    const yaml = toYaml(sampleDraft());
+    const zip = readScenarioZip("night-convoy.zip", writeScenarioZip("night-convoy", yaml));
+    expect(zip.key).toBe("night-convoy");
+    expect(zip.text).toBe(yaml);
+    expect(() => readScenarioZip("x.zip", new Uint8Array([1, 2, 3]))).toThrow(/isn't a zip/);
+  });
+
+  it("preview the same way a Run plays", () => {
+    const s = toPreviewScenario(sampleDraft());
+    expect(snapshotAt(s, 5, undefined).actors.map((a) => a.id)).toEqual(["uav"]);
+    const later = snapshotAt(s, 30 + 50 + 10, undefined); // waiting at the checkpoint
+    const lead = later.actors.find((a) => a.id === "lead")!;
+    expect(lead.speed).toBe(0);
+    expect(distance(lead.position, at(500, 0))).toBeLessThan(1);
+    expect(later.markers.map((m) => m.id)).toEqual(["cp"]);
+    expect(snapshotAt(s, 600, undefined).markers).toEqual([]);
+  });
+
+  it("make readable unique ids", () => {
+    expect(uniqueId("ALPHA 1", ["alpha-1"])).toBe("alpha-1-2");
+    expect(uniqueId("!!!", [])).toBe("item");
+  });
+});
+
+describe("issues", () => {
+  it("finds nothing wrong with a good draft", () => {
+    expect(findIssues(sampleDraft())).toEqual([]);
+  });
+
+  it("blocks export on errors and points at the item", () => {
+    const d = sampleDraft();
+    d.actors[1].path.points = [];
+    d.markers[0].until = 5;
+    d.cues.push({ id: "c2", name: "convoy HALTS", at: 90 });
+    const errors = findIssues(d).filter((i) => i.level === "error");
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ itemId: "uav", message: expect.stringMatching(/no Path/) }),
+        expect.objectContaining({ itemId: "cp", message: expect.stringMatching(/removed before it appears/) }),
+        expect.objectContaining({ itemId: "c2", message: expect.stringMatching(/Two Cues/) }),
+      ]),
+    );
+  });
+
+  it("warns about impossible speeds, shared callsigns, quiet stretches and late Cues", () => {
+    const d = sampleDraft();
+    d.actors[0].path.points[2].speed = 200; // 720 km/h for a truck
+    d.markers[0].callsign = "LEAD";
+    d.markers.push({ id: "late", callsign: "LATE", type: "b-m-p-w", ...at(0, 0), at: 3 * 3600 });
+    const issues = findIssues(d);
+    const text = issues.map((i) => `${i.level}: ${i.message}`).join("\n");
+    expect(text).toMatch(/warning: LEAD moves at 720 km\/h/);
+    expect(text).toMatch(/warning: 2 items are called LEAD/);
+    expect(text).toMatch(/warning: Nothing happens from \+\d+:\d+ to \+3:00:00/);
+    expect(text).toMatch(/warning: The Scenario runs for \+3:00:00/);
+
+    const late = sampleDraft();
+    late.cues.push({ id: "c9", name: "Too late", at: 99999 });
+    expect(findIssues(late)).toEqual([expect.objectContaining({ level: "error", itemId: "c9" })]);
+  });
+});
+
+describe("undo", () => {
+  it("steps back and forward through changes", () => {
+    const h = new History<{ n: number }>();
+    let state = { n: 1 };
+    h.record(state);
+    state = { n: 2 };
+    h.record(state);
+    state = { n: 3 };
+    state = h.undo(state)!;
+    expect(state).toEqual({ n: 2 });
+    state = h.undo(state)!;
+    expect(state).toEqual({ n: 1 });
+    expect(h.undo(state)).toBeUndefined();
+    state = h.redo(state)!;
+    expect(state).toEqual({ n: 2 });
+    h.record(state);
+    expect(h.canRedo).toBe(false);
+  });
+});
+
+describe("the sample Scenario", () => {
+  it("opens in the Builder and exports without issues", () => {
+    const s = parseScenario(readFileSync("scenarios/convoy-demo/scenario.yaml", "utf8"));
+    const d = fromScenario(s, home);
+    expect(findIssues(d).filter((i) => i.level === "error")).toEqual([]);
+    expect(parseScenario(toYaml(d)).actors[0].path.points[2]).toMatchObject({ east: 300, north: 300, wait: 20 });
+  });
+});

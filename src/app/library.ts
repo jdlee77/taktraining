@@ -1,6 +1,6 @@
 /** The Scenario library on the tablet: the built-in Scenarios plus any imported as zip files. */
-import { unzipSync, strFromU8 } from "fflate";
 import { parseScenario, type Scenario } from "../scenario.ts";
+import { readScenarioZip } from "../zip.ts";
 import convoyDemo from "../../scenarios/convoy-demo/scenario.yaml";
 
 export interface LibraryEntry {
@@ -35,14 +35,7 @@ export function listScenarios(): LibraryEntry[] {
 
 /** Import a Scenario shared as a zip of its folder. Throws a readable error if it isn't valid. */
 export function importZip(fileName: string, bytes: Uint8Array): LibraryEntry {
-  const files = unzipSync(bytes);
-  const yamlPath = Object.keys(files).find((p) => /(^|\/)scenario\.ya?ml$/.test(p) && !p.startsWith("__MACOSX"));
-  if (!yamlPath) throw new Error(`${fileName} has no scenario.yaml in it`);
-  const text = strFromU8(files[yamlPath]);
-  const scenario = parseScenario(text, fileName);
-  const key = (yamlPath.includes("/") ? yamlPath.split("/").at(-2)! : fileName.replace(/\.zip$/i, ""))
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, "-");
+  const { key, text, scenario } = readScenarioZip(fileName, bytes);
   const all = imported();
   all[key] = text;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
