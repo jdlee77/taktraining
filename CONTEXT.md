@@ -26,6 +26,34 @@ _Avoid_: Role (on its own: ambiguous with Side)
 The Author's own grouping of a Scenario's content, such as "Convoy", "QRF" or "OPFOR scouts", for finding and colouring things while building. It is not sent to TAK Clients.
 _Avoid_: Team (taken by Team Role), faction, force, Affiliation
 
+**Path**:
+Where and when an Actor moves: a start point, Legs through waypoints to an end point, and what the Actor does at the end (hold, disappear, go stale, loop or reverse). Drawn freehand or snapped to roads.
+_Avoid_: Route (an ATAK route object), track, trajectory
+
+**Leg**:
+One stretch of a Path between two waypoints, with its own speed (or a pinned arrival time) and, for air Actors, altitude. A Leg can be a Wait (staying put for a time) or an Orbit (circling a point).
+_Avoid_: Segment, step
+
+**Follower**:
+An Actor that moves along another Actor's Path a fixed time behind it, as in a convoy. Changing the leader's Path moves its Followers.
+_Avoid_: Formation member, child, clone
+
+**Route**:
+An ATAK route object a Scenario places on TAK Clients, which Participants see in their route list and can navigate. Not how an Actor moves.
+_Avoid_: Path (an Actor's movement)
+
+**Shape**:
+A circle, rectangle, polygon or line a Scenario places on TAK Clients, such as a boundary or an area of interest.
+_Avoid_: Drawing, overlay, graphic
+
+**Alert**:
+An emergency an Actor raises on TAK Clients (911, Ring The Bell, In Contact, Geo-fence Breached), until it is cancelled.
+_Avoid_: Emergency (as a noun for the item), alarm, notification
+
+**Chat Message**:
+A GeoChat message sent at a set time in an Actor's name, seen only by the Scenario's Data Sync subscribers.
+_Avoid_: Message (on its own), text, inject
+
 **Cue**:
 A named point in a Scenario's timeline that the Presenter can jump forward to.
 _Avoid_: Marker (taken by TAK), checkpoint, chapter, bookmark
@@ -35,16 +63,20 @@ The location a relocatable Scenario is placed around, chosen by the Presenter wh
 _Avoid_: Origin, center, reference point
 
 **Lasting Event**:
-A timeline event whose effect stays on TAK Clients (an Actor's position, a marker, a shape). When a Cue jump skips one, its result is still applied.
+A timeline event whose effect stays on TAK Clients (an Actor's position, a marker or Shape appearing or being removed, an Alert starting or being cancelled). When a Cue jump skips one, its result is still applied.
 _Avoid_: Stateful event, persistent event
 
 **Momentary Event**:
-A timeline event that only matters when it happens (an alert, a chat message). When a Cue jump skips one, it is dropped.
+A timeline event that only matters when it happens (a Chat Message). When a Cue jump skips one, it is dropped.
 _Avoid_: Transient event, notification
 
 **Scenario Builder**:
 Where an Author builds, previews and checks a Scenario, then exports it as a file the Presenter app imports.
 _Avoid_: Editor, designer, studio
+
+**Test Run**:
+A Run of an unfinished Scenario, started from the Scenario Builder on the Presenter's tablet, to check it on real TAK Clients.
+_Avoid_: Preview (which only plays on the Builder's own map), dry run
 
 ### Playing
 
