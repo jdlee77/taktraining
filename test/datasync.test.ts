@@ -12,11 +12,24 @@ describe("Data Sync", () => {
     expect(await ds.ensure("demo")).toBe(true);
     expect(await ds.ensure("demo")).toBe(false);
     expect(api.log.filter((l) => l.startsWith("PUT"))).toHaveLength(1);
+    expect(api.dataSyncGroups.get("TAK Training - Convoy demo")).toEqual([]); // no groups readable: server default
     expect(api.log[0]).toBe("GET /Marti/api/missions/TAK%20Training%20-%20Convoy%20demo");
 
     await ds.add(["a", "b"]);
     await ds.remove("a");
     expect([...api.dataSyncs.get("TAK Training - Convoy demo")!]).toEqual(["b"]);
+    api.close();
+  });
+
+  it("is created in the platform user's groups, so Participants in those groups see it", async () => {
+    const api = await fakeTakApi([
+      { name: "Blue", direction: "IN" },
+      { name: "Blue", direction: "OUT" },
+      { name: "Demo Audience", direction: "OUT" },
+      { name: "Receive Only", direction: "IN" },
+    ]);
+    await new DataSync("X", new NodeTakApi(api.url), "taktraining").ensure("d");
+    expect(api.dataSyncGroups.get("X")).toEqual(["Blue", "Demo Audience"]);
     api.close();
   });
 

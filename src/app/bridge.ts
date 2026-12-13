@@ -110,6 +110,9 @@ export class MockBridge implements NativeBridge {
   onDisconnected() {}
   async request(method: string, path: string, jsonBody?: unknown): Promise<TakApiResponse> {
     const url = new URL(path, "https://mock");
+    if (url.pathname === "/Marti/api/groups/all") {
+      return { status: 200, body: JSON.stringify({ data: [{ name: "Demo", direction: "OUT" }] }) };
+    }
     const [, name, contents] = /^\/Marti\/api\/missions\/([^/]+)(\/contents)?$/.exec(url.pathname) ?? [];
     const key = decodeURIComponent(name ?? "");
     const ds = this.dataSyncs.get(key);

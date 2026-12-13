@@ -20,30 +20,6 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 
-/** What a TAK Server enrollment QR code carries. */
-data class EnrollmentCode(val host: String, val username: String, val token: String, val port: Int = 8446) {
-    companion object {
-        /**
-         * Reads TAK's enrollment QR format:
-         * tak://com.atakmap.app/enroll?host=HOST&username=USER&token=TOKEN
-         */
-        fun parse(text: String): EnrollmentCode {
-            val uri = Uri.parse(text.trim())
-            require(uri.scheme == "tak" && uri.path?.trimEnd('/') == "/enroll") {
-                "That QR code isn't a TAK Server enrollment code."
-            }
-            val hostParam = uri.getQueryParameter("host")
-            val username = uri.getQueryParameter("username")
-            val token = uri.getQueryParameter("token")
-            require(!hostParam.isNullOrBlank() && !username.isNullOrBlank() && !token.isNullOrBlank()) {
-                "The enrollment code is missing its host, username or token."
-            }
-            val (host, port) = hostParam.split(":").let { it[0] to (it.getOrNull(1)?.toIntOrNull() ?: 8446) }
-            return EnrollmentCode(host, username, token, port)
-        }
-    }
-}
-
 /**
  * TAK Server certificate enrollment: the same exchange ATAK uses on port 8446.
  * 1. Ask the server what the certificate's subject should contain.
@@ -57,13 +33,14 @@ class Enroller(private val certs: CertStore) {
         val auth = "Basic " + Base64.encodeToString("${code.username}:${code.token}".toByteArray(), Base64.NO_WRAP)
 
         val config = request("$base/Marti/api/tls/config", auth, "GET", accept = "application/xml")
+        // TAK Server only signs a request whose subject is the CN (the username) plus exactly
+        // the name entries in its configuration, such as O and OU (and C, ST, L if configured).
         val subject = X500NameBuilder(BCStyle.INSTANCE).apply {
             addRDN(BCStyle.CN, code.username)
-            Regex("""<nameEntry[^>]*name="(\w+)"[^>]*value="([^"]*)"""").findAll(config).forEach { m ->
-                when (m.groupValues[1]) {
-                    "O" -> addRDN(BCStyle.O, m.groupValues[2])
-                    "OU" -> addRDN(BCStyle.OU, m.groupValues[2])
-                }
+            for ((name, value) in requiredNameEntries(config)) {
+                val oid = runCatching { BCStyle.INSTANCE.attrNameToOID(name) }.getOrNull()
+                    ?: throw IllegalStateException("The TAK Server requires a certificate field this app doesn't know: $name")
+                addRDN(oid, value)
             }
         }.build()
 

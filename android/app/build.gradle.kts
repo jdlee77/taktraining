@@ -63,4 +63,6 @@ dependencies {
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.82")
+
+    testImplementation("junit:junit:4.13.2")
 }

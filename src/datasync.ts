@@ -39,16 +39,34 @@ export class DataSync {
     this.base = `/Marti/api/missions/${encodeURIComponent(name)}`;
   }
 
-  /** Create the Data Sync unless it already exists. Returns true if it was created. */
+  /**
+   * Create the Data Sync unless it already exists. Returns true if it was created.
+   * It is created in the platform user's own groups, so the Participants who share a
+   * group with the Presenter can find it. (Without groups, TAK Server puts it in __ANON__.)
+   */
   async ensure(description: string): Promise<boolean> {
     const existing = await this.api.request("GET", this.base);
     if (existing.status === 200) return false;
     if (existing.status !== 404) this.fail("look up", existing);
 
     const query = new URLSearchParams({ creatorUid: this.creatorUid, description, tool: "public" });
+    for (const group of await this.myGroups()) query.append("group", group);
     const created = await this.api.request("PUT", `${this.base}?${query}`);
     if (created.status < 200 || created.status >= 300) this.fail("create", created);
     return true;
+  }
+
+  /** The groups the platform's TAK Server user can send to; empty if they can't be read. */
+  async myGroups(): Promise<string[]> {
+    const res = await this.api.request("GET", "/Marti/api/groups/all?useCache=true");
+    if (res.status !== 200) return [];
+    try {
+      const groups = (JSON.parse(res.body).data ?? []) as { name?: string; direction?: string }[];
+      const names = groups.filter((g) => g.name && g.direction !== "IN").map((g) => g.name!);
+      return [...new Set(names)].sort();
+    } catch {
+      return [];
+    }
   }
 
   async add(uids: string[]): Promise<void> {

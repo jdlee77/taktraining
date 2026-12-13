@@ -17,8 +17,9 @@ export function fakeCotPort() {
 }
 
 /** Stands in for the Data Sync ("missions") part of a TAK Server's API, kept in memory. */
-export function fakeTakApi() {
+export function fakeTakApi(myGroups: { name: string; direction: string }[] = []) {
   const dataSyncs = new Map<string, Set<string>>();
+  const dataSyncGroups = new Map<string, string[]>();
   const log: string[] = [];
   const server = http.createServer((req, res) => {
     let body = "";
@@ -26,6 +27,9 @@ export function fakeTakApi() {
     req.on("end", () => {
       const url = new URL(req.url!, "http://x");
       log.push(`${req.method} ${url.pathname}`);
+      if (url.pathname === "/Marti/api/groups/all") {
+        return void res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ version: "3", data: myGroups }));
+      }
       const m = /^\/Marti\/api\/missions\/([^/]+)(\/contents)?$/.exec(url.pathname);
       if (!m) return void res.writeHead(404).end();
       const name = decodeURIComponent(m[1]);
@@ -34,6 +38,7 @@ export function fakeTakApi() {
       if (!m[2] && req.method === "PUT") {
         if (!url.searchParams.get("creatorUid")) return void res.writeHead(400).end();
         dataSyncs.set(name, new Set());
+        dataSyncGroups.set(name, url.searchParams.getAll("group"));
         return void res.writeHead(201).end();
       }
       if (!ds) return void res.writeHead(404).end();
@@ -48,11 +53,12 @@ export function fakeTakApi() {
       res.writeHead(405).end();
     });
   });
-  return new Promise<{ url: string; dataSyncs: typeof dataSyncs; log: string[]; close: () => void }>((resolve) =>
+  return new Promise<{ url: string; dataSyncs: typeof dataSyncs; dataSyncGroups: typeof dataSyncGroups; log: string[]; close: () => void }>((resolve) =>
     server.listen(0, "127.0.0.1", () =>
       resolve({
         url: `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`,
         dataSyncs,
+        dataSyncGroups,
         log,
         close: () => server.close(),
       }),

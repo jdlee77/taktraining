@@ -12,10 +12,12 @@ Both publish each Run into the Scenario's **Data Sync** (`TAK Training - <Scenar
 ## The Presenter app
 
 1. Install `taktraining-presenter.apk` on the tablet. Allow installing from this source when Android asks.
-2. On your TAK Server, create a user for the app (for example `presenter`). Give it permission to create Data Syncs, and generate an enrollment QR code for it.
+2. On your TAK Server, create a user for the app (for example `presenter`) and generate an enrollment QR code for it. **Put that user in the same groups as your Participants.** Each Data Sync is created in the Presenter user's groups, so only Participants in at least one of those groups can find it.
 3. In the app, tap **Scan enrollment QR**. The app creates a key in the tablet's keystore, sends a signing request to the server on port 8446, and keeps the signed certificate and the server's CA.
 4. Choose a Scenario, set the Anchor (tap the map, **Use my position**, or type lat/lon), and tap **Start**.
 5. Participants subscribe to the Data Sync shown under **Run**. Tap **Reset** when you're done.
+
+Checked against the TAK Server 5.6 source: enrollment (`/Marti/api/tls/config`, `/Marti/api/tls/signClient/v2`) and the Data Sync API (`/Marti/api/missions/...`). With the server's default Data Sync roles, the app can add and remove items without an access token.
 
 The tablet needs to reach the TAK Server on ports **8446** (enrollment), **8089** (CoT) and **8443** (Data Sync API). After enrollment, the app trusts only the CA your server returned. It doesn't check host names, because TAK Server certificates rarely include them.
 
