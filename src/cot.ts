@@ -59,7 +59,7 @@ export function buildDelete(targetUid: string, targetType: string, time: Date, d
   });
 }
 
-function escape(s: string): string {
+export function escape(s: string): string {
   return s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

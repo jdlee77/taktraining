@@ -19,6 +19,21 @@ timeline:
   - at: "+00:05"
     marker: { id: rally, callsign: "RALLY & <GO>", position: { east: 0, north: 0 } }
 `);
+const later = parseScenario(`
+version: 2
+name: Later
+placement: fixed
+actors:
+  - id: medic
+    callsign: DOC
+    type: a-f-G-U-C
+    appear: 30
+    team: { role: Medic, color: Cyan }
+    path: { speed: 1, points: [{ lat: 27.95, lon: -82.46 }] }
+timeline:
+  - at: 10
+    marker: { id: cp, callsign: CP, position: { lat: 27.95, lon: -82.46 }, until: 40 }
+`);
 const anchor = { lat: 27.95, lon: -82.46 };
 const now = new Date("2026-12-13T12:00:00Z");
 
@@ -62,6 +77,35 @@ describe("Run", () => {
     sent.length = 0;
     run.advanceTo(11, now);
     expect(uids(sent)).toEqual(["taktraining.r1.sentry"]);
+  });
+
+  it("shows an Actor from its appear time, as a TAK user with its Team Role", () => {
+    const sent: string[] = [];
+    const run = new Run(later, (x) => sent.push(x), { id: "r2" });
+    run.advanceTo(29, now);
+    expect(uids(sent)).toEqual(["taktraining.r2.cp"]);
+    sent.length = 0;
+    run.advanceTo(30, now);
+    expect(uids(sent)).toEqual(["taktraining.r2.medic"]);
+    expect(sent[0]).toContain('<__group name="Cyan" role="Medic"/>');
+  });
+
+  it("removes a marker at its remove time, and never shows one a Cue jump skipped entirely", () => {
+    const sent: string[] = [];
+    const run = new Run(later, (x) => sent.push(x), { id: "r3" });
+    run.advanceTo(10, now);
+    sent.length = 0;
+    run.advanceTo(40, now);
+    expect(deleted(sent)).toEqual(["taktraining.r3.cp"]);
+    sent.length = 0;
+    run.advanceTo(41, now);
+    expect(deleted(sent)).toEqual([]);
+
+    const jumped: string[] = [];
+    const run2 = new Run(later, (x) => jumped.push(x), { id: "r4" });
+    run2.jumpTo(50, now);
+    expect(uids(jumped)).toEqual(["taktraining.r4.medic"]);
+    expect(run2.itemCount).toBe(1);
   });
 
   it("Reset removes everything the Run created that is still on TAK Clients, then stops", () => {

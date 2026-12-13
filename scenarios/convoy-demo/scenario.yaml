@@ -1,22 +1,24 @@
+version: 2
 name: Convoy demo
 description: >
-  A friendly patrol drives a square route around the Anchor. Five seconds in,
-  a rally point appears; at one minute an objective is marked.
+  A friendly patrol drives a square route around the Anchor, halting at the far
+  corner. Five seconds in, a rally point appears; at one minute an objective is
+  marked.
 placement: relocatable
 
 actors:
   - id: alpha
     callsign: ALPHA-1
     type: a-f-G-U-C        # friendly ground unit
-    route:
+    path:
       speed: 8             # metres per second (~29 km/h)
-      waypoints:
+      points:
         - { east: -300, north: -300 }
         - { east: 300, north: -300 }
-        - { east: 300, north: 300 }
+        - { east: 300, north: 300, wait: 20 }   # halt for 20 seconds
         - { east: -300, north: 300 }
         - { east: -300, north: -300 }
-    end: hold
+      end: hold
 
 timeline:
   - at: "+00:05"

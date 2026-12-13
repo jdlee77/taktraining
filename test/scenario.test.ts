@@ -26,7 +26,49 @@ actors:
     type: a-f-G
     route: { speed: 1, waypoints: [{ lat: 1, lon: 2 }] }
 `),
-    ).toThrow(/actors\.0\.route\.waypoints\.0: a relocatable Scenario uses \{east, north\}/);
+    ).toThrow(/actors\.0\.path\.points\.0: a relocatable Scenario uses \{east, north\}/);
+  });
+
+  it("reads format 1 (route and waypoints) as a Path", () => {
+    const s = parseScenario(`
+name: Old
+placement: fixed
+actors:
+  - id: a
+    callsign: A
+    type: a-f-G
+    route: { speed: 3, waypoints: [{ lat: 1, lon: 2 }, { lat: 1, lon: 3 }] }
+    end: disappear
+`);
+    expect(s.version).toBe(1);
+    expect(s.actors[0].path).toEqual({ speed: 3, points: [{ lat: 1, lon: 2 }, { lat: 1, lon: 3 }], end: "disappear" });
+    expect(s.actors[0].appear).toBe(0);
+  });
+
+  it("says when a Scenario needs a newer app", () => {
+    expect(() => parseScenario("version: 99\nname: Future\nplacement: fixed\n", "future.zip")).toThrow(
+      /future\.zip was made by a newer Scenario Builder \(format 99\)/,
+    );
+  });
+
+  it("checks marker remove times and Team Roles", () => {
+    expect(() =>
+      parseScenario(`
+name: Bad
+placement: fixed
+timeline:
+  - at: 10
+    marker: { id: x, callsign: X, position: { lat: 1, lon: 1 }, until: 5 }
+`),
+    ).toThrow(/until: a marker must be removed after it appears/);
+    expect(() =>
+      parseScenario(`
+name: Bad
+placement: fixed
+actors:
+  - { id: a, callsign: A, type: a-f-G, team: { role: Captain, color: Cyan }, path: { speed: 1, points: [{ lat: 1, lon: 1 }] } }
+`),
+    ).toThrow(/team\.role/);
   });
 
   it("rejects duplicate ids and unknown fields", () => {

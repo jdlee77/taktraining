@@ -1,7 +1,8 @@
 import L from "leaflet";
 import { clearDataSync, deleteDataSync } from "../clear.ts";
 import { DataSync, dataSyncNameFor, dataSyncNameProblem, type DataSyncTokens } from "../datasync.ts";
-import { actorStateAt, resolve, scenarioDuration } from "../geo.ts";
+import { resolve, scenarioDuration } from "../geo.ts";
+import { snapshotAt } from "../snapshot.ts";
 import { RunPlayer, type Speed } from "../run.ts";
 import type { LatLon, Scenario } from "../scenario.ts";
 import { nativeBridge, type Enrollment } from "./bridge.ts";
@@ -65,10 +66,11 @@ function drawPreview(fit: boolean) {
       .addTo(preview);
   }
   for (const actor of s.actors) {
-    const route = actor.route.waypoints.map((w) => ll(resolve(w, anchor)));
-    bounds.push(...route);
-    L.polyline(route, { color: colourFor(actor.type), weight: 2, dashArray: "6 6", opacity: 0.8 })
-      .bindTooltip(`${actor.callsign} route`)
+    const path = actor.path.points.map((w) => ll(resolve(w, anchor)));
+    if (actor.path.end === "loop") path.push(path[0]);
+    bounds.push(...path);
+    L.polyline(path, { color: colourFor(actor.type), weight: 2, dashArray: "6 6", opacity: 0.8 })
+      .bindTooltip(`${actor.callsign} path`)
       .addTo(preview);
   }
   for (const { at, marker } of s.timeline) {
@@ -87,23 +89,20 @@ function drawLive(elapsed: number) {
   const player = state.player;
   if (!player) return;
   const s = player.run.scenario;
-  const anchor = s.placement === "relocatable" ? state.anchor! : undefined;
-  for (const { at, marker } of s.timeline) {
-    if (at > elapsed) continue;
-    const p = resolve(marker.position, anchor);
+  const shown = snapshotAt(s, elapsed, state.anchor ?? undefined);
+  for (const marker of shown.markers) {
+    const p = marker.position;
     L.circleMarker([p.lat, p.lon], { radius: 7, color: "#e8d15a", weight: 2, fillColor: "#e8d15a", fillOpacity: 0.9 })
       .bindTooltip(marker.callsign, { permanent: true, direction: "right", offset: [8, 0] })
       .addTo(live);
   }
-  for (const actor of s.actors) {
-    const st = actorStateAt(actor, elapsed, anchor);
-    if (st.finished && actor.end === "disappear") continue;
-    L.circleMarker([st.position.lat, st.position.lon], {
+  for (const actor of shown.actors) {
+    L.circleMarker([actor.position.lat, actor.position.lon], {
       radius: 8,
       color: "#fff",
       weight: 2,
       fillColor: colourFor(actor.type),
-      fillOpacity: 1,
+      fillOpacity: actor.stale ? 0.4 : 1,
     })
       .bindTooltip(actor.callsign, { permanent: true, direction: "right", offset: [8, 0] })
       .addTo(live);

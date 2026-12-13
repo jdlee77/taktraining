@@ -1,6 +1,6 @@
-import { buildDelete, buildEvent, buildIdentity } from "./cot.ts";
+import { buildDelete, buildEvent, buildIdentity, escape } from "./cot.ts";
 import type { DataSync } from "./datasync.ts";
-import { actorStateAt, resolve } from "./geo.ts";
+import { actorStateAt, planPath, resolve, type PathPlan } from "./geo.ts";
 import type { LatLon, Scenario } from "./scenario.ts";
 
 /** Sends one CoT message to the TAK Server. */
@@ -32,6 +32,9 @@ export class Run {
   /** Everything this Run has put on TAK Clients: uid → CoT type. Reset deletes these. */
   private readonly created = new Map<string, string>();
   private readonly finishedActors = new Set<string>();
+  /** Markers whose remove time has passed (whether or not they were ever shown). */
+  private readonly removedMarkers = new Set<number>();
+  private readonly plans: Map<string, PathPlan>;
   private ended = false;
   private readonly dataSync: string | undefined;
   private readonly onCreated: ((uid: string) => void) | undefined;
@@ -48,6 +51,7 @@ export class Run {
       throw new Error(`"${scenario.name}" is relocatable, so the Run needs an Anchor`);
     }
     this.anchor = scenario.placement === "relocatable" ? options.anchor : undefined;
+    this.plans = new Map(scenario.actors.map((a) => [a.id, planPath(a, this.anchor)]));
   }
 
   uidFor(id: string): string {
@@ -64,9 +68,11 @@ export class Run {
     for (const actor of this.scenario.actors) {
       if (this.finishedActors.has(actor.id)) continue;
       const uid = this.uidFor(actor.id);
-      const state = actorStateAt(actor, elapsed, this.anchor);
+      const state = actorStateAt(actor, elapsed, this.anchor, this.plans.get(actor.id));
+      if (!state.visible) continue;
+      const end = actor.path.end;
 
-      if (state.finished && actor.end === "disappear") {
+      if (state.finished && end === "disappear") {
         if (this.created.has(uid)) this.send(buildDelete(uid, actor.type, now, this.dataSync));
         this.created.delete(uid);
         this.finishedActors.add(actor.id);
@@ -82,19 +88,34 @@ export class Run {
           position: state.position,
           callsign: actor.callsign,
           track: { course: state.course, speed: paused ? 0 : state.speed },
+          remarks: actor.remarks,
           dataSync: this.dataSync,
+          detailXml: actor.team
+            ? `<__group name="${escape(actor.team.color)}" role="${escape(actor.team.role)}"/>`
+            : undefined,
         }),
       );
       this.remember(uid, actor.type);
       // "stale": one last report at the final waypoint, then silence, so TAK Clients grey it out.
-      if (state.finished && actor.end === "stale") this.finishedActors.add(actor.id);
+      if (state.finished && end === "stale") this.finishedActors.add(actor.id);
     }
 
     this.scenario.timeline.forEach((event, i) => {
-      if (this.fired.has(i) || event.at > elapsed) return;
-      this.fired.add(i);
       const { marker } = event;
       const uid = this.uidFor(marker.id);
+      const removeNow = marker.until !== undefined && marker.until <= elapsed;
+      if (this.fired.has(i)) {
+        if (removeNow && !this.removedMarkers.has(i)) {
+          this.removedMarkers.add(i);
+          if (this.created.has(uid)) this.send(buildDelete(uid, marker.type, now, this.dataSync));
+          this.created.delete(uid);
+        }
+        return;
+      }
+      if (event.at > elapsed) return;
+      this.fired.add(i);
+      // Jumped past both its appear and remove times: it never needs to be shown.
+      if (removeNow) return void this.removedMarkers.add(i);
       this.send(
         buildEvent({
           uid,
@@ -115,7 +136,7 @@ export class Run {
   /**
    * Jump forward to `target` seconds. Lasting Events that were skipped (Actor positions,
    * markers) are applied, so TAK Clients end up as if the Run had played through.
-   * Momentary Events (alerts, chat; none exist yet) that were skipped must be dropped here.
+   * Momentary Events (Chat Messages; none exist yet) that were skipped must be dropped here.
    */
   jumpTo(target: number, now: Date): void {
     this.advanceTo(target, now);
@@ -126,11 +147,12 @@ export class Run {
     return this.created.size;
   }
 
-  /** True once every Actor has finished and every timeline event has fired. */
+  /** True once every timeline event has fired and nothing more will change on TAK Clients. */
   get complete(): boolean {
     return (
       this.fired.size === this.scenario.timeline.length &&
-      this.scenario.actors.every((a) => this.finishedActors.has(a.id) || a.end === "hold")
+      this.scenario.timeline.every((e, i) => e.marker.until === undefined || this.removedMarkers.has(i)) &&
+      this.scenario.actors.every((a) => this.finishedActors.has(a.id) || !["disappear", "stale"].includes(a.path.end))
     );
   }
 
