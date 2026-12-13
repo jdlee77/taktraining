@@ -1,5 +1,3 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
 
@@ -111,10 +109,4 @@ export function parseScenario(yamlText: string, source = "scenario"): Scenario {
     throw new ScenarioError(`${source} is not a valid Scenario:\n${lines.join("\n")}`);
   }
   return result.data;
-}
-
-/** Load a Scenario from its folder (which holds scenario.yaml). */
-export async function loadScenario(folder: string): Promise<Scenario> {
-  const file = join(folder, "scenario.yaml");
-  return parseScenario(await readFile(file, "utf8"), file);
 }

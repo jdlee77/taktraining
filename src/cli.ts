@@ -1,8 +1,11 @@
 #!/usr/bin/env -S npx tsx
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
-import { RunPlayer, Run } from "./run.ts";
-import { loadScenario, ScenarioError } from "./scenario.ts";
+import { DataSync, dataSyncNameFor } from "./datasync.ts";
+import { loadScenario } from "./node/load.ts";
+import { NodeTakApi } from "./node/tak-api.ts";
+import { RunPlayer } from "./run.ts";
+import { ScenarioError } from "./scenario.ts";
 import { TakServerConnection } from "./tak.ts";
 
 const USAGE = `Play a Scenario into a TAK Server.
@@ -18,6 +21,9 @@ Options:
   --passphrase <text>   passphrase for the .p12 (default: atakatak)
   --ca <file.pem>       CA certificate that signed the server's certificate
   --insecure            don't check the server's certificate (demo servers only)
+  --data-sync           publish into the Scenario's Data Sync, so only its
+                        subscribers see the Run (created if it doesn't exist)
+  --api <url>           TAK Server API for Data Sync (default: https://<server>:8443)
 
 While a Run plays, type "reset" (or press Ctrl+C) to remove everything it
 put on TAK Clients and exit.`;
@@ -33,6 +39,8 @@ async function main(argv: string[]): Promise<number> {
       passphrase: { type: "string", default: "atakatak" },
       ca: { type: "string" },
       insecure: { type: "boolean", default: false },
+      "data-sync": { type: "boolean", default: false },
+      api: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -62,19 +70,25 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
 
-  const server = new TakServerConnection({
-    url: values.server,
-    certP12: values.cert,
-    passphrase: values.passphrase,
-    caPem: values.ca,
-    insecure: values.insecure,
-  });
+  const tls = { certP12: values.cert, passphrase: values.passphrase, caPem: values.ca, insecure: values.insecure };
+  const server = new TakServerConnection({ url: values.server, ...tls });
   await server.connect();
   console.log(`Connected to ${values.server}`);
 
-  const run = new Run(scenario, server.send, { anchor });
-  const player = new RunPlayer(run);
-  player.start();
+  let dataSync: DataSync | undefined;
+  if (values["data-sync"]) {
+    const apiUrl = values.api ?? `https://${new URL(values.server).hostname}:8443`;
+    dataSync = new DataSync(dataSyncNameFor(scenario), new NodeTakApi(apiUrl, tls), "taktraining");
+  }
+
+  const player = new RunPlayer(scenario, server.send, {
+    anchor,
+    dataSync,
+    onError: (e) => console.error(`Data Sync problem: ${e.message}`),
+  });
+  const run = player.run;
+  await player.start();
+  if (dataSync) console.log(`Publishing into Data Sync "${dataSync.name}". Participants must subscribe to it.`);
   console.log(`Run ${run.id} of "${scenario.name}" started. Type "reset" or press Ctrl+C to reset.`);
 
   return new Promise((resolve) => {
@@ -82,7 +96,7 @@ async function main(argv: string[]): Promise<number> {
     const finish = async () => {
       if (done) return;
       done = true;
-      player.reset();
+      await player.reset();
       await server.close();
       console.log(`Run ${run.id} reset: its items were removed from TAK Clients.`);
       input.close();

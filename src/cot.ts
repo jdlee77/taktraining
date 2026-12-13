@@ -19,6 +19,8 @@ export interface CotEvent {
   callsign?: string;
   track?: { course: number; speed: number };
   remarks?: string;
+  /** Route this only to subscribers of the Data Sync with this name. */
+  dataSync?: string;
   /** Extra raw XML for the detail element (already escaped). */
   detailXml?: string;
 }
@@ -31,6 +33,7 @@ export function buildEvent(e: CotEvent): string {
     e.track ? `<track course="${e.track.course.toFixed(1)}" speed="${e.track.speed.toFixed(2)}"/>` : "",
     e.remarks !== undefined ? `<remarks>${escape(e.remarks)}</remarks>` : "",
     e.detailXml ?? "",
+    e.dataSync !== undefined ? `<marti><dest mission="${escape(e.dataSync)}"/></marti>` : "",
   ].join("");
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
@@ -43,7 +46,7 @@ export function buildEvent(e: CotEvent): string {
 }
 
 /** A message telling TAK Clients to remove the item with `targetUid` from their maps. */
-export function buildDelete(targetUid: string, targetType: string, time: Date): string {
+export function buildDelete(targetUid: string, targetType: string, time: Date, dataSync?: string): string {
   return buildEvent({
     uid: `${targetUid}.delete.${time.getTime()}`,
     type: "t-x-d-d",
@@ -51,6 +54,7 @@ export function buildDelete(targetUid: string, targetType: string, time: Date): 
     time,
     staleAfter: 20,
     position: { lat: 0, lon: 0 },
+    dataSync,
     detailXml: `<link uid="${escape(targetUid)}" relation="none" type="${escape(targetType)}"/><__forcedelete/>`,
   });
 }

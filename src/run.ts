@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
 import { buildDelete, buildEvent } from "./cot.ts";
+import type { DataSync } from "./datasync.ts";
 import { actorStateAt, resolve } from "./geo.ts";
 import type { LatLon, Scenario } from "./scenario.ts";
 
@@ -15,6 +15,10 @@ export interface RunOptions {
   anchor?: LatLon;
   /** Defaults to a random id. Every item the Run creates carries it in its uid. */
   id?: string;
+  /** Publish into this Data Sync, so only its subscribers see the Run. */
+  dataSync?: string;
+  /** Called the first time the Run puts an item on TAK Clients. */
+  onCreated?: (uid: string) => void;
 }
 
 /**
@@ -29,13 +33,17 @@ export class Run {
   private readonly created = new Map<string, string>();
   private readonly finishedActors = new Set<string>();
   private ended = false;
+  private readonly dataSync: string | undefined;
+  private readonly onCreated: ((uid: string) => void) | undefined;
 
   constructor(
     readonly scenario: Scenario,
     private readonly send: Send,
     options: RunOptions = {},
   ) {
-    this.id = options.id ?? randomUUID().slice(0, 8);
+    this.id = options.id ?? globalThis.crypto.randomUUID().slice(0, 8);
+    this.dataSync = options.dataSync;
+    this.onCreated = options.onCreated;
     if (scenario.placement === "relocatable" && !options.anchor) {
       throw new Error(`"${scenario.name}" is relocatable, so the Run needs an Anchor`);
     }
@@ -56,7 +64,7 @@ export class Run {
       const state = actorStateAt(actor, elapsed, this.anchor);
 
       if (state.finished && actor.end === "disappear") {
-        if (this.created.has(uid)) this.send(buildDelete(uid, actor.type, now));
+        if (this.created.has(uid)) this.send(buildDelete(uid, actor.type, now, this.dataSync));
         this.created.delete(uid);
         this.finishedActors.add(actor.id);
         continue;
@@ -71,9 +79,10 @@ export class Run {
           position: state.position,
           callsign: actor.callsign,
           track: { course: state.course, speed: state.speed },
+          dataSync: this.dataSync,
         }),
       );
-      this.created.set(uid, actor.type);
+      this.remember(uid, actor.type);
       // "stale": one last report at the final waypoint, then silence, so TAK Clients grey it out.
       if (state.finished && actor.end === "stale") this.finishedActors.add(actor.id);
     }
@@ -93,9 +102,10 @@ export class Run {
           position: resolve(marker.position, this.anchor),
           callsign: marker.callsign,
           remarks: marker.remarks,
+          dataSync: this.dataSync,
         }),
       );
-      this.created.set(uid, marker.type);
+      this.remember(uid, marker.type);
     });
   }
 
@@ -107,37 +117,77 @@ export class Run {
     );
   }
 
-  /** End the Run and remove everything it put onto TAK Clients. */
-  reset(now: Date): void {
-    for (const [uid, type] of this.created) this.send(buildDelete(uid, type, now));
+  private remember(uid: string, type: string): void {
+    if (this.created.has(uid)) return;
+    this.created.set(uid, type);
+    this.onCreated?.(uid);
+  }
+
+  /** End the Run and remove everything it put onto TAK Clients. Returns the uids removed. */
+  reset(now: Date): string[] {
+    const removed = [...this.created.keys()];
+    for (const [uid, type] of this.created) this.send(buildDelete(uid, type, now, this.dataSync));
     this.created.clear();
     this.ended = true;
+    return removed;
   }
 }
 
-/** Drives a Run from the real clock. */
+export interface PlayerOptions extends Omit<RunOptions, "dataSync" | "onCreated"> {
+  /** Publish into this Data Sync, so only its subscribers see the Run. */
+  dataSync?: DataSync;
+  tickMs?: number;
+  /** Told about Data Sync problems; the Run keeps playing. */
+  onError?: (err: Error) => void;
+}
+
+/**
+ * Plays a Run from the real clock, keeping its Data Sync (if any) up to date:
+ * the Data Sync is created if missing, items are added as they appear, and Reset
+ * empties them out of it again.
+ */
 export class RunPlayer {
-  private timer: NodeJS.Timeout | undefined;
+  readonly run: Run;
+  private timer: ReturnType<typeof setInterval> | undefined;
   private startedAt = 0;
+  private pending: Promise<unknown> = Promise.resolve();
 
   constructor(
-    readonly run: Run,
-    private readonly tickMs = 1000,
-  ) {}
+    scenario: Scenario,
+    send: Send,
+    private readonly options: PlayerOptions = {},
+  ) {
+    const ds = options.dataSync;
+    this.run = new Run(scenario, send, {
+      ...options,
+      dataSync: ds?.name,
+      onCreated: ds ? (uid) => this.queue(() => ds.add([uid])) : undefined,
+    });
+  }
 
-  start(): void {
+  async start(): Promise<void> {
+    const s = this.run.scenario;
+    await this.options.dataSync?.ensure(s.description?.trim() || s.name);
     this.startedAt = Date.now();
     const tick = () => this.run.advanceTo((Date.now() - this.startedAt) / 1000, new Date());
     tick();
-    this.timer = setInterval(tick, this.tickMs);
+    this.timer = setInterval(tick, this.options.tickMs ?? 1000);
   }
 
   get elapsed(): number {
     return this.startedAt ? (Date.now() - this.startedAt) / 1000 : 0;
   }
 
-  reset(): void {
+  /** Stop the Run, remove its items from TAK Clients and empty them out of the Data Sync. */
+  async reset(): Promise<void> {
     clearInterval(this.timer);
-    this.run.reset(new Date());
+    const removed = this.run.reset(new Date());
+    const ds = this.options.dataSync;
+    if (ds) for (const uid of removed) this.queue(() => ds.remove(uid));
+    await this.pending;
+  }
+
+  private queue(work: () => Promise<void>): void {
+    this.pending = this.pending.then(work).catch((e: Error) => this.options.onError?.(e));
   }
 }

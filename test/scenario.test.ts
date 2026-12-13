@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { loadScenario, parseOffset, parseScenario } from "../src/scenario.ts";
+import { loadScenario } from "../src/node/load.ts";
+import { parseOffset, parseScenario } from "../src/scenario.ts";
 
 describe("Scenario files", () => {
   it("loads the sample Scenario", async () => {
