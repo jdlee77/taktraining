@@ -1,0 +1,121 @@
+#!/usr/bin/env -S npx tsx
+import { createInterface } from "node:readline";
+import { parseArgs } from "node:util";
+import { RunPlayer, Run } from "./run.ts";
+import { loadScenario, ScenarioError } from "./scenario.ts";
+import { TakServerConnection } from "./tak.ts";
+
+const USAGE = `Play a Scenario into a TAK Server.
+
+Usage:
+  taktraining run <scenario-folder> --server <url> [options]
+  taktraining check <scenario-folder>
+
+Options:
+  --server <url>        tcp://host:8087 or ssl://host:8089
+  --anchor <lat,lon>    where to place a relocatable Scenario
+  --cert <file.p12>     client certificate for ssl://
+  --passphrase <text>   passphrase for the .p12 (default: atakatak)
+  --ca <file.pem>       CA certificate that signed the server's certificate
+  --insecure            don't check the server's certificate (demo servers only)
+
+While a Run plays, type "reset" (or press Ctrl+C) to remove everything it
+put on TAK Clients and exit.`;
+
+async function main(argv: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      server: { type: "string" },
+      anchor: { type: "string" },
+      cert: { type: "string" },
+      passphrase: { type: "string", default: "atakatak" },
+      ca: { type: "string" },
+      insecure: { type: "boolean", default: false },
+      help: { type: "boolean", short: "h" },
+    },
+  });
+  const [command, folder] = positionals;
+  if (values.help || !command || !folder) {
+    console.log(USAGE);
+    return values.help ? 0 : 2;
+  }
+
+  const scenario = await loadScenario(folder);
+  if (command === "check") {
+    console.log(`OK: "${scenario.name}" (${scenario.placement}), ${scenario.actors.length} Actors, ${scenario.timeline.length} timeline events`);
+    return 0;
+  }
+  if (command !== "run") {
+    console.error(`unknown command "${command}"\n\n${USAGE}`);
+    return 2;
+  }
+  if (!values.server) {
+    console.error("--server is required");
+    return 2;
+  }
+
+  const anchor = values.anchor ? parseAnchor(values.anchor) : undefined;
+  if (scenario.placement === "relocatable" && !anchor) {
+    console.error(`"${scenario.name}" is relocatable: pass --anchor <lat,lon>`);
+    return 2;
+  }
+
+  const server = new TakServerConnection({
+    url: values.server,
+    certP12: values.cert,
+    passphrase: values.passphrase,
+    caPem: values.ca,
+    insecure: values.insecure,
+  });
+  await server.connect();
+  console.log(`Connected to ${values.server}`);
+
+  const run = new Run(scenario, server.send, { anchor });
+  const player = new RunPlayer(run);
+  player.start();
+  console.log(`Run ${run.id} of "${scenario.name}" started. Type "reset" or press Ctrl+C to reset.`);
+
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = async () => {
+      if (done) return;
+      done = true;
+      player.reset();
+      await server.close();
+      console.log(`Run ${run.id} reset: its items were removed from TAK Clients.`);
+      input.close();
+      resolve(0);
+    };
+    server.whenClosed(() => {
+      if (done) return;
+      done = true;
+      console.error("Lost the connection to the TAK Server; the Run's items could not be removed.");
+      input.close();
+      resolve(1);
+    });
+    const input = createInterface({ input: process.stdin });
+    input.on("line", (line) => {
+      if (line.trim() === "reset") void finish();
+      else console.log(`${player.elapsed.toFixed(0)}s into the Run. Type "reset" to end it.`);
+    });
+    process.once("SIGINT", () => void finish());
+  });
+}
+
+function parseAnchor(text: string) {
+  const [lat, lon] = text.split(",").map(Number);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+    throw new ScenarioError(`--anchor must be "lat,lon", got "${text}"`);
+  }
+  return { lat, lon };
+}
+
+main(process.argv.slice(2)).then(
+  (code) => process.exit(code),
+  (err) => {
+    console.error(err instanceof ScenarioError ? err.message : `Error: ${err.message ?? err}`);
+    process.exit(1);
+  },
+);
