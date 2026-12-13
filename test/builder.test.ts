@@ -241,3 +241,35 @@ describe("the sample Scenario", () => {
     expect(parseScenario(toYaml(d)).actors[0].path.points[2]).toMatchObject({ east: 300, north: 300, wait: 20 });
   });
 });
+
+describe("public safety symbols", () => {
+  it("are all 2525C symbols TAK Clients draw, each listed once", async () => {
+    const { PUBLIC_SAFETY } = await import("../src/builder/public-safety.ts");
+    const { CATALOGUE, sidcFor, cotType } = await import("../src/builder/symbols.ts");
+    const seen = new Set<string>();
+    for (const g of PUBLIC_SAFETY) {
+      expect(g.entries.length).toBeGreaterThan(0);
+      for (const x of g.entries) {
+        expect(CATALOGUE.some((s) => s.dimension === x.dimension && s.fn === x.fn), `${g.id} ${x.label}`).toBe(true);
+        expect(sidcFor(cotType("f", x.dimension, x.fn))).toMatch(/^SF/);
+        const key = x.dimension + x.fn;
+        expect(seen.has(key), `${x.label} listed twice`).toBe(false);
+        seen.add(key);
+      }
+    }
+    expect(seen.size).toBeGreaterThan(100);
+  });
+
+  it("are found by the words public safety Authors use", async () => {
+    const { searchPublicSafety, NOT_YET } = await import("../src/builder/public-safety.ts");
+    const labels = (q: string) => searchPublicSafety(q).map((r) => r.entry.label);
+    expect(labels("sheriff")).toContain("Police unit");
+    expect(labels("ems")).toContain("Ambulance");
+    expect(labels("swat")).toContain("Tactical team (infantry)");
+    expect(labels("bomb")).toContain("Bomb squad (EOD)");
+    expect(labels("hazmat")).toContain("Decontamination unit");
+    expect(labels("sar drone")).toEqual(["Search and rescue drone"]);
+    expect(NOT_YET.test("fire engine")).toBe(true);
+    expect(NOT_YET.test("police")).toBe(false);
+  });
+});

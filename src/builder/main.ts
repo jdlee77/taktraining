@@ -10,6 +10,7 @@ import {
   type Draft, type DraftActor, type DraftMarker, type DraftOrbit, type DraftPoint,
 } from "./draft.ts";
 import { History } from "./history.ts";
+import { NOT_YET, PUBLIC_SAFETY, searchPublicSafety } from "./public-safety.ts";
 import { colorForType, iconFor, iconImage } from "./icons.ts";
 import { findIssues, type Issue } from "./issues.ts";
 import { closestOnSegment, simplify } from "./simplify.ts";
@@ -950,6 +951,7 @@ function duplicate(kind: "actor" | "marker", id: string) {
 // ---- Symbol picker ------------------------------------------------------------
 
 const RECENT_KEY = "taktraining.builder.recent-symbols";
+const VIEW_KEY = "taktraining.builder.symbol-view";
 const recentSymbols = (): string[] => {
   try {
     return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
@@ -970,12 +972,20 @@ function openSymbolPicker(opts: { title: string; current: string }, onPick: (typ
     renderSymbolResults();
   }));
   const dim = $<HTMLSelectElement>("symbol-dimension");
+  const psCount = PUBLIC_SAFETY.reduce((n, g) => n + g.entries.length, 0);
   dim.replaceChildren(
     h("option", { value: "pinned" }, "Most used and recent"),
-    ...Object.entries(DIMENSIONS).map(([code, name]) => h("option", { value: code }, `${name} (${CATALOGUE.filter((s) => s.dimension === code).length})`)),
+    h("optgroup", { label: "Public safety" },
+      h("option", { value: "ps" }, `All public safety (${psCount})`),
+      ...PUBLIC_SAFETY.map((g) => h("option", { value: `ps:${g.id}` }, `${g.name} (${g.entries.length})`)),
+    ),
+    h("optgroup", { label: "Every 2525C symbol, by kind" },
+      ...Object.entries(DIMENSIONS).map(([code, name]) => h("option", { value: code }, `${name} (${CATALOGUE.filter((s) => s.dimension === code).length})`)),
+    ),
     h("option", { value: "atak" }, "ATAK markers"),
   );
-  dim.value = "pinned";
+  const lastView = localStorage.getItem(VIEW_KEY);
+  dim.value = lastView && [...dim.querySelectorAll("option")].some((o) => o.value === lastView) ? lastView : "pinned";
   $<HTMLInputElement>("symbol-search").value = "";
   $<HTMLInputElement>("symbol-raw").value = "";
   renderSymbolResults();
@@ -997,9 +1007,23 @@ function renderSymbolResults() {
   const button = (type: string, name: string, detail: string) =>
     h("li", {}, h("button", { type: "button", onclick: () => pick(type), title: type }, iconImage(type, 28), h("span", {}, name, h("small", {}, detail))));
   const entry = (s: SymbolEntry) => button(cotType(pickAffiliation, s.dimension, s.fn), s.name, [DIMENSIONS[s.dimension], s.parents].filter(Boolean).join(" › "));
+  // A public safety entry: its everyday name, with the 2525C name underneath.
+  const psEntry = (x: { dimension: string; fn: string; label: string }) => {
+    const s = CATALOGUE.find((c) => c.dimension === x.dimension && c.fn === x.fn);
+    return button(cotType(pickAffiliation, x.dimension, x.fn), x.label, `${DIMENSIONS[x.dimension]} · 2525C ${s?.name ?? x.fn}`);
+  };
   const items: HTMLElement[] = [];
   if (query.trim()) {
+    const ps = searchPublicSafety(query);
+    if (ps.length) {
+      items.push(h("li", { class: "group" }, "Public safety"));
+      items.push(...ps.map(({ entry: x }) => psEntry(x)));
+    }
+    if (NOT_YET.test(query)) {
+      items.push(h("li", { class: "group note" }, "Fire, EOC, triage, incident and federal agency symbols aren't here yet: TAK Clients don't draw them from a CoT type, so they'll come with iconset support."));
+    }
     const found = searchSymbols(query, 120);
+    if (ps.length && found.length) items.push(h("li", { class: "group" }, "Every 2525C symbol"));
     items.push(...found.map(entry));
     const markers = ATAK_MARKERS.filter((m) => m.name.toLowerCase().includes(query.toLowerCase()));
     items.push(...markers.map((m) => button(m.type, m.name, "ATAK marker")));
@@ -1024,6 +1048,12 @@ function renderSymbolResults() {
       const s = CATALOGUE.find((x) => x.dimension === d && x.fn === fn);
       if (s) items.push(entry(s));
     }
+  } else if (dim === "ps" || dim.startsWith("ps:")) {
+    for (const g of PUBLIC_SAFETY.filter((g) => dim === "ps" || dim === `ps:${g.id}`)) {
+      items.push(h("li", { class: "group" }, g.name));
+      items.push(...g.entries.map(psEntry));
+    }
+    items.push(h("li", { class: "group note" }, "Fire, EOC, triage, incident and federal agency symbols will come with iconset support: TAK Clients don't draw them from a CoT type."));
   } else if (dim === "atak") {
     items.push(...ATAK_MARKERS.map((m) => button(m.type, m.name, m.type)));
   } else {
@@ -1034,6 +1064,7 @@ function renderSymbolResults() {
 
 $("symbol-search").addEventListener("input", renderSymbolResults);
 $("symbol-dimension").addEventListener("change", () => {
+  localStorage.setItem(VIEW_KEY, $<HTMLSelectElement>("symbol-dimension").value);
   $<HTMLInputElement>("symbol-search").value = "";
   renderSymbolResults();
 });

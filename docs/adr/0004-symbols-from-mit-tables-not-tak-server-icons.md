@@ -7,3 +7,7 @@ The Scenario Builder must offer the whole MIL-STD-2525 symbol set, including air
 - A symbol in the Builder can look slightly different from the same CoT type in ATAK or CloudTAK, because each draws it with its own renderer.
 - The Builder works out a CoT type from the symbol code (affiliation, battle dimension and function). Only 2525C's warfighting scheme maps onto CoT types, so its emergency-management, signals-intelligence and stability-operations symbols are left out: TAK Clients couldn't be sent them.
 - Tactical graphics (phase lines, axes of advance) are in the tables but are left out until it is clear how TAK Clients receive them.
+
+## Public safety
+
+The picker's Public safety groups (src/builder/public-safety.ts) list warfighting symbols under everyday names, such as "Police unit" for Civilian Law Enforcement. The 2525C Emergency Management scheme (fire apparatus, EOC, triage, incidents, federal agencies) is still left out: CoT types encode only the warfighting scheme, so TAK Clients wouldn't draw those symbols. They'll come from iconsets, which TAK Clients do draw.
