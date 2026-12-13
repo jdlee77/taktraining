@@ -1,5 +1,5 @@
 import L from "leaflet";
-import { DataSync, dataSyncNameFor } from "../datasync.ts";
+import { DataSync, dataSyncNameFor, type DataSyncTokens } from "../datasync.ts";
 import { actorStateAt, resolve } from "../geo.ts";
 import { RunPlayer } from "../run.ts";
 import type { LatLon, Scenario } from "../scenario.ts";
@@ -252,7 +252,7 @@ $("start").addEventListener("click", () =>
   busy(async () => {
     const scenario = currentScenario();
     if (!scenario || !state.enrollment) return;
-    const dataSync = new DataSync(dataSyncNameFor(scenario), bridge, "taktraining-presenter");
+    const dataSync = new DataSync(dataSyncNameFor(scenario), bridge, state.enrollment.clientUid, tokensFor(state.enrollment.host));
     try {
       log(`Connecting to ${state.enrollment.host}…`);
       await bridge.connect();
@@ -312,6 +312,22 @@ setInterval(() => {
   $("sent").textContent = String(state.sent);
   drawLive(elapsed);
 }, 1000);
+
+/** Data Sync owner tokens, kept per TAK Server on this tablet. */
+function tokensFor(host: string): DataSyncTokens {
+  const key = `taktraining.datasync-tokens.${host}`;
+  const read = (): Record<string, string> => {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? "{}");
+    } catch {
+      return {};
+    }
+  };
+  return {
+    get: (name) => read()[name],
+    set: (name, token) => localStorage.setItem(key, JSON.stringify({ ...read(), [name]: token })),
+  };
+}
 
 // ---- Screen state -------------------------------------------------------
 

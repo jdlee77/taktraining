@@ -67,3 +67,23 @@ function escape(s: string): string {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
 }
+
+/**
+ * Identifies a connection to the TAK Server as the client `uid`. TAK Server takes a
+ * connection's identity from the first message carrying a contact endpoint, and only
+ * passes on Data Sync messages from identified, subscribed clients. Addressed back to
+ * `uid` itself so it doesn't put a marker on anyone's map.
+ */
+export function buildIdentity(uid: string, callsign: string, time: Date): string {
+  return buildEvent({
+    uid,
+    type: "a-f-G-E-S",
+    how: "h-g-i-g-o",
+    time,
+    staleAfter: 60,
+    position: { lat: 0, lon: 0 },
+    detailXml:
+      `<contact callsign="${escape(callsign)}" endpoint="*:-1:stcp"/>` +
+      `<marti><dest uid="${escape(uid)}"/></marti>`,
+  });
+}

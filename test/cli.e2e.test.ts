@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fakeCotPort, fakeTakApi, until } from "./support/fake-tak.ts";
 
@@ -41,6 +44,7 @@ describe("taktraining run (end to end)", () => {
     const cli = runCli([
       "run", "scenarios/convoy-demo", "--server", `tcp://127.0.0.1:${tak.port}`,
       "--anchor", "27.95,-82.46", "--data-sync", "--api", api.url,
+      "--uid", "presenter-laptop", "--tokens", join(mkdtempSync(join(tmpdir(), "tt-")), "tokens.json"),
     ]);
 
     await until(() => (api.dataSyncs.get(name)?.size ?? 0) === 2, 15_000);
@@ -52,8 +56,13 @@ describe("taktraining run (end to end)", () => {
 
     expect(code, cli.output()).toBe(0);
     expect(api.dataSyncs.get(name)!.size).toBe(0);
-    const events = tak.received().trim().split("\n");
+    const [identity, ...events] = tak.received().trim().split("\n");
+    // The first message identifies the connection as the Data Sync's owner.
+    expect(identity).toContain('uid="presenter-laptop"');
+    expect(identity).toContain('endpoint="*:-1:stcp"');
+    expect(identity).toContain('<dest uid="presenter-laptop"/>');
     for (const e of events) expect(e).toContain(`<marti><dest mission="${name}"/></marti>`);
+    expect(api.dataSyncRoles.get(name)).toBe("MISSION_READONLY_SUBSCRIBER");
     expect(cli.output()).toContain(`Publishing into Data Sync "${name}"`);
   }, 30_000);
 });

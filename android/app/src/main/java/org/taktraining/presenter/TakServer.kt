@@ -74,8 +74,9 @@ class TakServer(private val certs: CertStore, private val onDisconnected: (Strin
     }
 
     /** One request to the TAK Server API. Returns {status, body} for the console. */
-    fun request(method: String, path: String, jsonBody: String?): JSONObject {
+    fun request(method: String, path: String, jsonBody: String?, headers: Map<String, String> = emptyMap()): JSONObject {
         require(path.startsWith("/Marti/")) { "only TAK Server API paths are allowed" }
+        require(headers.keys.all { it in ALLOWED_HEADERS }) { "header not allowed: ${headers.keys - ALLOWED_HEADERS}" }
         val conn = URL("https://${host()}:$API_PORT$path").openConnection() as HttpsURLConnection
         conn.sslSocketFactory = certs.sslContext().socketFactory
         // TAK Server certificates rarely name the host they're reached by; trust comes from
@@ -85,6 +86,7 @@ class TakServer(private val certs: CertStore, private val onDisconnected: (Strin
         conn.readTimeout = 30_000
         conn.requestMethod = method
         conn.setRequestProperty("Accept", "application/json")
+        headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
         if (jsonBody != null) {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
@@ -99,6 +101,8 @@ class TakServer(private val certs: CertStore, private val onDisconnected: (Strin
     companion object {
         const val COT_PORT = 8089
         const val API_PORT = 8443
+        /** The console may only add a Data Sync owner token to API requests. */
+        private val ALLOWED_HEADERS = setOf("MissionAuthorization")
         private val STOP = String(charArrayOf('\u0000'))
     }
 }

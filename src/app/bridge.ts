@@ -8,6 +8,8 @@ import type { TakApi, TakApiResponse } from "../datasync.ts";
 export interface Enrollment {
   host: string;
   username: string;
+  /** This tablet's client uid on the TAK Server; it owns the Data Syncs it creates. */
+  clientUid: string;
 }
 
 export interface NativeBridge extends TakApi {
@@ -76,8 +78,8 @@ class AndroidBridge implements NativeBridge {
   disconnect = () => this.call<void>("disconnect");
   send = (cotXml: string) => this.android.send(cotXml);
   onDisconnected = (handler: (reason: string) => void) => void (this.disconnected = handler);
-  request = (method: string, path: string, jsonBody?: unknown) =>
-    this.call<TakApiResponse>("request", [method, path, jsonBody === undefined ? null : JSON.stringify(jsonBody)]);
+  request = (method: string, path: string, jsonBody?: unknown, headers: Record<string, string> = {}) =>
+    this.call<TakApiResponse>("request", [method, path, jsonBody === undefined ? null : JSON.stringify(jsonBody), headers]);
 }
 
 /**
@@ -91,7 +93,7 @@ export class MockBridge implements NativeBridge {
   private enrolled: Enrollment | null = null;
 
   async scanAndEnroll() {
-    this.enrolled = { host: "takserver.example", username: "presenter" };
+    this.enrolled = { host: "takserver.example", username: "presenter", clientUid: "taktraining-presenter-mock" };
     return this.enrolled;
   }
   async enrollment() {
@@ -109,6 +111,7 @@ export class MockBridge implements NativeBridge {
   }
   onDisconnected() {}
   async request(method: string, path: string, jsonBody?: unknown): Promise<TakApiResponse> {
+    // Owner tokens aren't checked here; the Node tests cover that against a stricter fake.
     const url = new URL(path, "https://mock");
     if (url.pathname === "/Marti/api/groups/all") {
       return { status: 200, body: JSON.stringify({ data: [{ name: "Demo", direction: "OUT" }] }) };
@@ -117,7 +120,10 @@ export class MockBridge implements NativeBridge {
     const key = decodeURIComponent(name ?? "");
     const ds = this.dataSyncs.get(key);
     if (!contents && method === "GET") return { status: ds ? 200 : 404, body: "" };
-    if (!contents && method === "PUT") return this.dataSyncs.set(key, new Set()), { status: 201, body: "" };
+    if (!contents && method === "PUT") {
+      this.dataSyncs.set(key, new Set());
+      return { status: 201, body: JSON.stringify({ data: [{ name: key, token: "mock-owner-token" }] }) };
+    }
     if (!ds) return { status: 404, body: "" };
     if (method === "PUT") (jsonBody as { uids: string[] }).uids.forEach((u) => ds.add(u));
     if (method === "DELETE") ds.delete(url.searchParams.get("uid")!);

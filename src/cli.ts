@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { DataSync, dataSyncNameFor } from "./datasync.ts";
 import { loadScenario } from "./node/load.ts";
 import { NodeTakApi } from "./node/tak-api.ts";
+import { FileTokens } from "./node/tokens.ts";
 import { RunPlayer } from "./run.ts";
 import { ScenarioError } from "./scenario.ts";
 import { TakServerConnection } from "./tak.ts";
@@ -24,6 +25,9 @@ Options:
   --data-sync           publish into the Scenario's Data Sync, so only its
                         subscribers see the Run (created if it doesn't exist)
   --api <url>           TAK Server API for Data Sync (default: https://<server>:8443)
+  --uid <uid>           this machine's client uid on the TAK Server (default: taktraining-cli)
+  --tokens <file>       where Data Sync owner tokens are kept
+                        (default: ~/.config/taktraining/datasync-tokens.json)
 
 While a Run plays, type "reset" (or press Ctrl+C) to remove everything it
 put on TAK Clients and exit.`;
@@ -41,6 +45,8 @@ async function main(argv: string[]): Promise<number> {
       insecure: { type: "boolean", default: false },
       "data-sync": { type: "boolean", default: false },
       api: { type: "string" },
+      uid: { type: "string", default: "taktraining-cli" },
+      tokens: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -78,7 +84,7 @@ async function main(argv: string[]): Promise<number> {
   let dataSync: DataSync | undefined;
   if (values["data-sync"]) {
     const apiUrl = values.api ?? `https://${new URL(values.server).hostname}:8443`;
-    dataSync = new DataSync(dataSyncNameFor(scenario), new NodeTakApi(apiUrl, tls), "taktraining");
+    dataSync = new DataSync(dataSyncNameFor(scenario), new NodeTakApi(apiUrl, tls), values.uid, new FileTokens(values.tokens));
   }
 
   const player = new RunPlayer(scenario, server.send, {

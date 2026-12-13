@@ -16,10 +16,16 @@ export function fakeCotPort() {
   );
 }
 
-/** Stands in for the Data Sync ("missions") part of a TAK Server's API, kept in memory. */
+/**
+ * Stands in for the Data Sync ("missions") part of TAK Server 5.6's API, kept in memory.
+ * Like the real server, it returns an owner token on creation and, for read-only Data
+ * Syncs, refuses changes that don't carry it.
+ */
 export function fakeTakApi(myGroups: { name: string; direction: string }[] = []) {
   const dataSyncs = new Map<string, Set<string>>();
   const dataSyncGroups = new Map<string, string[]>();
+  const dataSyncRoles = new Map<string, string>();
+  const ownerTokens = new Map<string, string>();
   const log: string[] = [];
   const server = http.createServer((req, res) => {
     let body = "";
@@ -39,9 +45,17 @@ export function fakeTakApi(myGroups: { name: string; direction: string }[] = [])
         if (!url.searchParams.get("creatorUid")) return void res.writeHead(400).end();
         dataSyncs.set(name, new Set());
         dataSyncGroups.set(name, url.searchParams.getAll("group"));
-        return void res.writeHead(201).end();
+        dataSyncRoles.set(name, url.searchParams.get("defaultRole") ?? "MISSION_SUBSCRIBER");
+        const token = `owner-token-${dataSyncs.size}`;
+        ownerTokens.set(name, token);
+        return void res
+          .writeHead(201, { "Content-Type": "application/json" })
+          .end(JSON.stringify({ version: "3", type: "Mission", data: [{ name, token }] }));
       }
       if (!ds) return void res.writeHead(404).end();
+      const auth = req.headers["missionauthorization"] ?? req.headers["authorization"];
+      const isOwner = auth === `Bearer ${ownerTokens.get(name)}`;
+      if (!isOwner && dataSyncRoles.get(name) === "MISSION_READONLY_SUBSCRIBER") return void res.writeHead(403).end();
       if (req.method === "PUT") {
         for (const uid of JSON.parse(body).uids) ds.add(uid);
         return void res.writeHead(200).end();
@@ -53,12 +67,20 @@ export function fakeTakApi(myGroups: { name: string; direction: string }[] = [])
       res.writeHead(405).end();
     });
   });
-  return new Promise<{ url: string; dataSyncs: typeof dataSyncs; dataSyncGroups: typeof dataSyncGroups; log: string[]; close: () => void }>((resolve) =>
+  return new Promise<{
+    url: string;
+    dataSyncs: typeof dataSyncs;
+    dataSyncGroups: typeof dataSyncGroups;
+    dataSyncRoles: typeof dataSyncRoles;
+    log: string[];
+    close: () => void;
+  }>((resolve) =>
     server.listen(0, "127.0.0.1", () =>
       resolve({
         url: `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`,
         dataSyncs,
         dataSyncGroups,
+        dataSyncRoles,
         log,
         close: () => server.close(),
       }),

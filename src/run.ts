@@ -1,4 +1,4 @@
-import { buildDelete, buildEvent } from "./cot.ts";
+import { buildDelete, buildEvent, buildIdentity } from "./cot.ts";
 import type { DataSync } from "./datasync.ts";
 import { actorStateAt, resolve } from "./geo.ts";
 import type { LatLon, Scenario } from "./scenario.ts";
@@ -159,7 +159,7 @@ export class RunPlayer {
 
   constructor(
     scenario: Scenario,
-    send: Send,
+    private readonly send: Send,
     private readonly options: PlayerOptions = {},
   ) {
     const ds = options.dataSync;
@@ -172,7 +172,12 @@ export class RunPlayer {
 
   async start(): Promise<void> {
     const s = this.run.scenario;
-    await this.options.dataSync?.ensure(s.description?.trim() || s.name);
+    const ds = this.options.dataSync;
+    if (ds) {
+      // Must be the first message on the connection: it tells the TAK Server who is sending.
+      this.send(buildIdentity(ds.creatorUid, "TAK Training Presenter", new Date()));
+      await ds.ensure(s.description?.trim() || s.name);
+    }
     this.startedAt = Date.now();
     const tick = () => this.run.advanceTo((Date.now() - this.startedAt) / 1000, new Date());
     tick();

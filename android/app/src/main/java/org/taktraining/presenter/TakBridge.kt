@@ -39,7 +39,8 @@ class TakBridge(
             "connect" -> run(id) { server.connect(); "null" }
             "disconnect" -> run(id) { server.disconnect(); "null" }
             "request" -> run(id) {
-                server.request(args.getString(0), args.getString(1), if (args.isNull(2)) null else args.getString(2)).toString()
+                val headers = args.optJSONObject(3)?.let { h -> h.keys().asSequence().associateWith { h.getString(it) } } ?: emptyMap()
+                server.request(args.getString(0), args.getString(1), if (args.isNull(2)) null else args.getString(2), headers).toString()
             }
             else -> settle(id, false, JSONObject.quote("unknown method $method"))
         }
@@ -54,7 +55,9 @@ class TakBridge(
     }
 
     private fun enrollmentJson(): String =
-        certs.enrollment?.let { JSONObject().put("host", it.host).put("username", it.username).toString() } ?: "null"
+        certs.enrollment?.let {
+            JSONObject().put("host", it.host).put("username", it.username).put("clientUid", clientUid).toString()
+        } ?: "null"
 
     /** Run off the UI thread and report the result (a JSON string) or the error to the console. */
     private fun run(id: String, block: () -> String) {

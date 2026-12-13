@@ -7,7 +7,9 @@ There are two ways to run Scenarios:
 - **The Presenter app**: an Android app for the Presenter's tablet. Enroll it with your TAK Server by scanning a QR code, pick a Scenario, set the Anchor, then Start and Reset.
 - **The command line**, for a laptop or for scripting.
 
-Both publish each Run into the Scenario's **Data Sync** (`TAK Training - <Scenario name>`). Participants subscribe to it in ATAK or CloudTAK to see the Run. Reset removes everything the Run created from TAK Clients and from the Data Sync.
+Both publish each Run into the Scenario's **Data Sync** (`TAK Training - <Scenario name>`). Participants subscribe to it in ATAK or CloudTAK to see the Run, but it's **read-only** for them. Reset removes everything the Run created from TAK Clients and from the Data Sync.
+
+Each Data Sync is owned by the device that created it: the tablet, or the machine running the command line. That device keeps the owner token TAK Server issues, and another device can't publish into the same Data Sync. To switch devices, or after reinstalling the app, delete the Data Sync on the TAK Server and the next Start recreates it. See [ADR-0003](docs/adr/0003-data-syncs-read-only-one-owner-device.md).
 
 ## The Presenter app
 
@@ -17,7 +19,7 @@ Both publish each Run into the Scenario's **Data Sync** (`TAK Training - <Scenar
 4. Choose a Scenario, set the Anchor (tap the map, **Use my position**, or type lat/lon), and tap **Start**.
 5. Participants subscribe to the Data Sync shown under **Run**. Tap **Reset** when you're done.
 
-Checked against the TAK Server 5.6 source: enrollment (`/Marti/api/tls/config`, `/Marti/api/tls/signClient/v2`) and the Data Sync API (`/Marti/api/missions/...`). With the server's default Data Sync roles, the app can add and remove items without an access token.
+Checked against the TAK Server 5.6 source: enrollment (`/Marti/api/tls/config`, `/Marti/api/tls/signClient/v2`) and the Data Sync API (`/Marti/api/missions/...`). The app creates each Data Sync with the read-only role for Participants. It changes the Data Sync using the owner token returned at creation. Each connection first identifies itself as the owner, because TAK Server drops Data Sync messages from unidentified or read-only senders.
 
 The tablet needs to reach the TAK Server on ports **8446** (enrollment), **8089** (CoT) and **8443** (Data Sync API). After enrollment, the app trusts only the CA your server returned. It doesn't check host names, because TAK Server certificates rarely include them.
 

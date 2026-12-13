@@ -24,7 +24,7 @@ export class NodeTakApi implements TakApi {
       : undefined;
   }
 
-  request(method: string, path: string, jsonBody?: unknown): Promise<TakApiResponse> {
+  request(method: string, path: string, jsonBody?: unknown, headers: Record<string, string> = {}): Promise<TakApiResponse> {
     const url = new URL(path, this.baseUrl);
     const body = jsonBody === undefined ? undefined : JSON.stringify(jsonBody);
     const lib = url.protocol === "https:" ? https : http;
@@ -34,7 +34,11 @@ export class NodeTakApi implements TakApi {
         {
           method,
           agent: this.agent,
-          headers: body ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } : {},
+          headers: {
+            Accept: "application/json",
+            ...headers,
+            ...(body ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } : {}),
+          },
         },
         (res) => {
           let text = "";
