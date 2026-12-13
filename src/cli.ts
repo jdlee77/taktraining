@@ -1,8 +1,8 @@
 #!/usr/bin/env -S npx tsx
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
-import { clearDataSync } from "./clear.ts";
-import { DataSync, dataSyncNameFor } from "./datasync.ts";
+import { clearDataSync, deleteDataSync } from "./clear.ts";
+import { DataSync, dataSyncNameFor, dataSyncNameProblem } from "./datasync.ts";
 import { loadScenario } from "./node/load.ts";
 import { NodeTakApi } from "./node/tak-api.ts";
 import { FileTokens } from "./node/tokens.ts";
@@ -15,11 +15,14 @@ const USAGE = `Play a Scenario into a TAK Server.
 Usage:
   taktraining run <scenario-folder> --server <url> [options]
   taktraining clear <scenario-folder> --server <url> [options]
+  taktraining delete <scenario-folder> --server <url> [options]
   taktraining check <scenario-folder>
 
 "clear" removes everything in the Scenario's Data Sync from TAK Clients and
-from the Data Sync, such as leftovers from a Run that was never reset. It uses
-the same --api, --uid and --tokens as "run --data-sync".
+from the Data Sync, such as leftovers from a Run that was never reset.
+"delete" clears the Data Sync and then deletes it from the TAK Server; only the
+machine that created it can. Both use the same --data-sync-name, --api, --uid
+and --tokens as "run --data-sync".
 
 Options:
   --server <url>        tcp://host:8087 or ssl://host:8089
@@ -30,6 +33,8 @@ Options:
   --insecure            don't check the server's certificate (demo servers only)
   --data-sync           publish into the Scenario's Data Sync, so only its
                         subscribers see the Run (created if it doesn't exist)
+  --data-sync-name <n>  the Data Sync's name: letters, digits, - _ . and no spaces
+                        (default: TAKTraining + the Scenario's name in CamelCase)
   --api <url>           TAK Server API for Data Sync (default: https://<server>:8443)
   --uid <uid>           this machine's client uid on the TAK Server (default: taktraining-cli)
   --tokens <file>       where Data Sync owner tokens are kept
@@ -54,6 +59,7 @@ async function main(argv: string[]): Promise<number> {
       ca: { type: "string" },
       insecure: { type: "boolean", default: false },
       "data-sync": { type: "boolean", default: false },
+      "data-sync-name": { type: "string" },
       api: { type: "string" },
       uid: { type: "string", default: "taktraining-cli" },
       tokens: { type: "string" },
@@ -74,7 +80,7 @@ async function main(argv: string[]): Promise<number> {
     );
     return 0;
   }
-  if (command !== "run" && command !== "clear") {
+  if (command !== "run" && command !== "clear" && command !== "delete") {
     console.error(`unknown command "${command}"\n\n${USAGE}`);
     return 2;
   }
@@ -82,18 +88,33 @@ async function main(argv: string[]): Promise<number> {
     console.error("--server is required");
     return 2;
   }
+  const dataSyncName = values["data-sync-name"] ?? dataSyncNameFor(scenario);
+  const nameProblem = dataSyncNameProblem(dataSyncName);
+  if (nameProblem) {
+    console.error(`--data-sync-name "${dataSyncName}": ${nameProblem}`);
+    return 2;
+  }
 
-  if (command === "clear") {
+  if (command === "clear" || command === "delete") {
     const tls = { certP12: values.cert, passphrase: values.passphrase, caPem: values.ca, insecure: values.insecure };
     const server = new TakServerConnection({ url: values.server, ...tls });
     await server.connect();
     const apiUrl = values.api ?? `https://${new URL(values.server).hostname}:8443`;
-    const ds = new DataSync(dataSyncNameFor(scenario), new NodeTakApi(apiUrl, tls), values.uid, new FileTokens(values.tokens));
-    const { cleared, failed } = await clearDataSync(ds, server.send);
-    await server.close();
-    console.log(`Cleared ${cleared.length} item${cleared.length === 1 ? "" : "s"} from TAK Clients and the Data Sync "${ds.name}".`);
-    for (const f of failed) console.error(`Couldn't remove ${f.item.callsign ?? f.item.uid}: ${f.reason}`);
-    return failed.length ? 1 : 0;
+    const ds = new DataSync(dataSyncName, new NodeTakApi(apiUrl, tls), values.uid, new FileTokens(values.tokens));
+    try {
+      if (command === "delete") {
+        const { cleared, deleted } = await deleteDataSync(ds, server.send);
+        const items = `${cleared.length} item${cleared.length === 1 ? "" : "s"}`;
+        console.log(deleted ? `Deleted the Data Sync "${ds.name}" and removed ${items} from TAK Clients.` : `The Data Sync "${ds.name}" doesn't exist.`);
+        return 0;
+      }
+      const { cleared, failed } = await clearDataSync(ds, server.send);
+      console.log(`Cleared ${cleared.length} item${cleared.length === 1 ? "" : "s"} from TAK Clients and the Data Sync "${ds.name}".`);
+      for (const f of failed) console.error(`Couldn't remove ${f.item.callsign ?? f.item.uid}: ${f.reason}`);
+      return failed.length ? 1 : 0;
+    } finally {
+      await server.close();
+    }
   }
 
   const anchor = values.anchor ? parseAnchor(values.anchor) : undefined;
@@ -110,7 +131,7 @@ async function main(argv: string[]): Promise<number> {
   let dataSync: DataSync | undefined;
   if (values["data-sync"]) {
     const apiUrl = values.api ?? `https://${new URL(values.server).hostname}:8443`;
-    dataSync = new DataSync(dataSyncNameFor(scenario), new NodeTakApi(apiUrl, tls), values.uid, new FileTokens(values.tokens));
+    dataSync = new DataSync(dataSyncName, new NodeTakApi(apiUrl, tls), values.uid, new FileTokens(values.tokens));
   }
 
   const player = new RunPlayer(scenario, server.send, {

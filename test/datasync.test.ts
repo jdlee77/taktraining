@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DataSync, dataSyncNameFor, martiSafe, MemoryTokens, type TakApi } from "../src/datasync.ts";
+import { DataSync, dataSyncNameFor, dataSyncNameProblem, martiSafe, MemoryTokens, type TakApi } from "../src/datasync.ts";
 import { NodeTakApi } from "../src/node/tak-api.ts";
 import { Run } from "../src/run.ts";
 import { parseScenario } from "../src/scenario.ts";
@@ -46,6 +46,41 @@ describe("Data Sync", () => {
     expect(api.dataSyncGroups.get("X")).toEqual([]);
     expect(api.log).not.toContain("GET /Marti/api/groups/all");
     api.close();
+  });
+
+  it("is deleted with the owner token, which this device then forgets", async () => {
+    const api = await fakeTakApi();
+    const tokens = new MemoryTokens();
+    const ds = new DataSync("TAKTrainingX", new NodeTakApi(api.url), "tablet-1", tokens);
+    await ds.ensure("d");
+    expect(ds.ownedHere).toBe(true);
+    expect(await ds.delete()).toBe(true);
+    expect(api.dataSyncs.has("TAKTrainingX")).toBe(false);
+    expect(api.log.at(-1)).toBe("DELETE /Marti/api/missions/TAKTrainingX");
+    expect(ds.ownedHere).toBe(false);
+    expect(await ds.delete()).toBe(false); // already gone
+    // Deleted, it can be created again under the same name.
+    expect(await ds.ensure("d")).toBe(true);
+    api.close();
+  });
+
+  it("can't be deleted by a device that didn't create it", async () => {
+    const api = await fakeTakApi();
+    await new DataSync("X", new NodeTakApi(api.url), "laptop", new MemoryTokens()).ensure("d");
+    const tablet = new DataSync("X", new NodeTakApi(api.url), "tablet", new MemoryTokens());
+    await expect(tablet.delete()).rejects.toThrow(/wasn't created by this device/);
+    expect(api.dataSyncs.has("X")).toBe(true);
+    api.close();
+  });
+
+  it("takes a Presenter's own name, as long as it has no spaces or odd characters", () => {
+    expect(dataSyncNameProblem("RangeDayAlpha")).toBeNull();
+    expect(dataSyncNameProblem("Range-Day_2.0")).toBeNull();
+    expect(dataSyncNameProblem("")).toMatch(/Enter a name/);
+    expect(dataSyncNameProblem("Range Day")).toMatch(/No spaces/);
+    expect(dataSyncNameProblem("Range;Day")).toMatch(/letters, digits/);
+    expect(dataSyncNameProblem("Rangé")).toMatch(/letters, digits/);
+    expect(() => new DataSync("Range Day", new NodeTakApi("http://x"), "t", new MemoryTokens())).toThrow(/No spaces/);
   });
 
   it("is named in CamelCase without spaces", () => {

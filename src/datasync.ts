@@ -26,12 +26,14 @@ export interface TakApi {
 export interface DataSyncTokens {
   get(dataSyncName: string): string | undefined;
   set(dataSyncName: string, token: string): void;
+  delete(dataSyncName: string): void;
 }
 
 export class MemoryTokens implements DataSyncTokens {
   private readonly tokens = new Map<string, string>();
   get = (name: string) => this.tokens.get(name);
   set = (name: string, token: string) => void this.tokens.set(name, token);
+  delete = (name: string) => void this.tokens.delete(name);
 }
 
 /** One item in a Data Sync, as TAK Server lists it. */
@@ -54,6 +56,18 @@ export class TakApiError extends Error {
 export function dataSyncNameFor(scenario: Scenario): string {
   const words = scenario.name.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
   return "TAKTraining" + words.map((w) => w[0].toUpperCase() + w.slice(1)).join("");
+}
+
+/**
+ * Why `name` can't be used as a Data Sync name, or null if it can. Letters, digits and
+ * - _ . only: no spaces, and nothing TAK Server's input checks or URLs would mangle.
+ */
+export function dataSyncNameProblem(name: string): string | null {
+  if (!name) return "Enter a name.";
+  if (/\s/.test(name)) return "No spaces: use CamelCase, like TAKTrainingConvoyDemo.";
+  if (!/^[A-Za-z0-9._-]+$/.test(name)) return "Use only letters, digits, - _ and . in the name.";
+  if (name.length > 100) return "Keep the name to 100 characters or fewer.";
+  return null;
 }
 
 /**
@@ -85,6 +99,8 @@ export class DataSync {
     readonly creatorUid: string,
     private readonly tokens: DataSyncTokens,
   ) {
+    const problem = dataSyncNameProblem(name);
+    if (problem) throw new TakApiError(`"${name}" can't be used as a Data Sync name. ${problem}`, 0);
     this.base = `/Marti/api/missions/${encodeURIComponent(name)}`;
   }
 
@@ -125,6 +141,34 @@ export class DataSync {
     }
     if (!token) throw new TakApiError(`The TAK Server created "${this.name}" but didn't return its owner token.`, created.status);
     this.tokens.set(this.name, token);
+    return true;
+  }
+
+  /** True if this device created the Data Sync (and so can change or delete it). */
+  get ownedHere(): boolean {
+    return !!this.tokens.get(this.name);
+  }
+
+  /** Delete the Data Sync from the TAK Server. Returns false if it didn't exist. */
+  async delete(): Promise<boolean> {
+    if (!this.ownedHere) {
+      const res = await this.api.request("GET", this.base);
+      if (res.status === 404) return false;
+      if (res.status === 200)
+        throw new TakApiError(
+          `The Data Sync "${this.name}" wasn't created by this device, so it can't delete it. Delete it on the TAK Server (Data Sync / Mission Manager) instead.`,
+          403,
+        );
+      this.fail("delete", res);
+    }
+    const query = new URLSearchParams({ creatorUid: this.creatorUid, deepDelete: "false" });
+    const res = await this.api.request("DELETE", `${this.base}?${query}`, undefined, this.ownerHeaders());
+    if (res.status === 404) {
+      this.tokens.delete(this.name);
+      return false;
+    }
+    if (res.status < 200 || res.status >= 300) this.fail("delete", res);
+    this.tokens.delete(this.name);
     return true;
   }
 

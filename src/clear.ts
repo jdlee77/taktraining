@@ -45,3 +45,21 @@ export async function clearDataSync(ds: DataSync, send: Send, now = () => new Da
 
   return { cleared, failed };
 }
+
+/**
+ * Delete a Data Sync from the TAK Server. It is cleared first, because deleting a
+ * Data Sync doesn't reliably take its items off TAK Clients' maps. Items TAK Server
+ * wouldn't remove from the Data Sync are deleted from TAK Clients once it is gone.
+ */
+export async function deleteDataSync(
+  ds: DataSync,
+  send: Send,
+  now = () => new Date(),
+): Promise<ClearResult & { deleted: boolean }> {
+  // Only the device that created it can delete it: find that out before clearing anything.
+  if (!ds.ownedHere) return { cleared: [], failed: [], deleted: await ds.delete() };
+  const result = await clearDataSync(ds, send, now);
+  const deleted = await ds.delete();
+  for (const { item } of result.failed) send(buildDelete(item.uid, item.type ?? UNKNOWN_TYPE, now()));
+  return { ...result, deleted };
+}

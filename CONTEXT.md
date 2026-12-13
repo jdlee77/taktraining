@@ -73,7 +73,7 @@ The server that relays TAK data between TAK Clients. Normally an existing server
 _Avoid_: Backend, hub
 
 **Data Sync**:
-A named, subscribable collection of content on a TAK Server. Each Scenario has one, visible to the Presenter's groups and read-only for Participants; its Runs publish into it, so only Participants subscribed to it see the Run.
+A named, subscribable collection of content on a TAK Server. Each Scenario has one, visible to the Presenter's groups and read-only for Participants; its Runs publish into it, so only Participants subscribed to it see the Run. Its name defaults to the Scenario's name in CamelCase and can be changed until it is created. Deleting it clears it first, then removes it from the TAK Server.
 _Avoid_: Mission (the TAK Server API's name; ambiguous with military missions), feed, channel
 
 **Embedded Server**:

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearDataSync } from "../src/clear.ts";
+import { clearDataSync, deleteDataSync } from "../src/clear.ts";
 import { DataSync, MemoryTokens, type TakApi } from "../src/datasync.ts";
 import { NodeTakApi } from "../src/node/tak-api.ts";
 import { fakeTakApi } from "./support/fake-tak.ts";
@@ -27,6 +27,24 @@ describe("Clear", () => {
     expect(deletes.slice(0, 2).every((x) => x.includes('<dest mission="TAKTrainingX"/>'))).toBe(true);
     expect(deletes.slice(2).some((x) => x.includes("<marti>"))).toBe(false);
     expect(new Set(deletes.map((x) => /<event[^>]* uid="([^"]+)"/.exec(x)![1])).size).toBe(4); // unique delete uids
+    api.close();
+  });
+
+  it("Delete clears the Data Sync off TAK Clients, then deletes it from the TAK Server", async () => {
+    const api = await fakeTakApi();
+    const ds = new DataSync("TAKTrainingX", new NodeTakApi(api.url), "tablet-1", new MemoryTokens());
+    await ds.ensure("d");
+    await ds.add(["left.over.1"]);
+
+    const sent: string[] = [];
+    const result = await deleteDataSync(ds, (x) => sent.push(x));
+
+    expect(result.deleted).toBe(true);
+    expect(result.cleared.map((i) => i.uid)).toEqual(["left.over.1"]);
+    expect(api.dataSyncs.has("TAKTrainingX")).toBe(false);
+    expect(sent.slice(1).map(linked)).toEqual(["left.over.1", "left.over.1"]);
+    const deleteAt = api.log.findIndex((l) => l === "DELETE /Marti/api/missions/TAKTrainingX");
+    expect(deleteAt).toBeGreaterThan(api.log.findIndex((l) => l.includes("/contents")));
     api.close();
   });
 

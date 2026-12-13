@@ -20,7 +20,16 @@ export class FileTokens implements DataSyncTokens {
   }
 
   set(name: string, token: string): void {
-    const all = { ...this.read(), [name]: token };
+    this.write({ ...this.read(), [name]: token });
+  }
+
+  delete(name: string): void {
+    const all = this.read();
+    delete all[name];
+    this.write(all);
+  }
+
+  private write(all: Record<string, string>): void {
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
     writeFileSync(this.file, JSON.stringify(all, null, 2), { mode: 0o600 });
   }

@@ -135,6 +135,10 @@ export class MockBridge implements NativeBridge {
       return { status: 201, body: JSON.stringify({ data: [{ name: key, token: "mock-owner-token" }] }) };
     }
     if (!ds) return { status: 404, body: "" };
+    if (!contents && method === "DELETE") {
+      this.dataSyncs.delete(key);
+      return { status: 200, body: "" };
+    }
     if (method === "PUT") (jsonBody as { uids: string[] }).uids.forEach((u) => ds.add(u));
     if (method === "DELETE") ds.delete(url.searchParams.get("uid")!);
     return { status: 200, body: "" };

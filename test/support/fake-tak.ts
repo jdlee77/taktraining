@@ -59,6 +59,13 @@ export function fakeTakApi(myGroups: { name: string; direction: string }[] = [])
           .end(JSON.stringify({ version: "3", type: "Mission", data: [{ name, token }] }));
       }
       if (!ds) return void res.writeHead(404).end();
+      if (!m[2] && req.method === "DELETE") {
+        const auth = req.headers["missionauthorization"];
+        if (auth !== `Bearer ${ownerTokens.get(name)}`) return void res.writeHead(403).end();
+        if (!url.searchParams.get("creatorUid")) return void res.writeHead(400).end();
+        dataSyncs.delete(name);
+        return void res.writeHead(200).end();
+      }
       const auth = req.headers["missionauthorization"] ?? req.headers["authorization"];
       const isOwner = auth === `Bearer ${ownerTokens.get(name)}`;
       if (!isOwner && dataSyncRoles.get(name) === "MISSION_READONLY_SUBSCRIBER") return void res.writeHead(403).end();

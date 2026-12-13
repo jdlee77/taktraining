@@ -91,3 +91,31 @@ describe("taktraining clear (end to end)", () => {
     expect(api.dataSyncs.get(name)!.size).toBe(0);
   }, 40_000);
 });
+
+describe("taktraining delete (end to end)", () => {
+  it("deletes a Data Sync with a Presenter-chosen name", async () => {
+    const tak = await fakeCotPort();
+    const api = await fakeTakApi();
+    const tokens = join(mkdtempSync(join(tmpdir(), "tt-")), "tokens.json");
+    const common = ["--server", `tcp://127.0.0.1:${tak.port}`, "--api", api.url, "--uid", "presenter-laptop", "--tokens", tokens];
+
+    const spaced = runCli(["delete", "scenarios/convoy-demo", "--data-sync-name", "Range Day", ...common]);
+    expect(await spaced.exit()).toBe(2);
+    expect(spaced.output()).toContain("No spaces");
+
+    const name = "RangeDayAlpha";
+    const run = spawn("npx", ["tsx", "src/cli.ts", "run", "scenarios/convoy-demo", "--anchor", "27.95,-82.46", "--data-sync", "--data-sync-name", name, ...common]);
+    await until(() => (api.dataSyncs.get(name)?.size ?? 0) === 2, 15_000);
+    run.kill("SIGKILL");
+    await new Promise((r) => run.on("exit", r));
+
+    const del = runCli(["delete", "scenarios/convoy-demo", "--data-sync-name", name, ...common]);
+    const code = await del.exit();
+    tak.close();
+    api.close();
+
+    expect(code, del.output()).toBe(0);
+    expect(del.output()).toContain(`Deleted the Data Sync "${name}" and removed 2 items from TAK Clients.`);
+    expect(api.dataSyncs.has(name)).toBe(false);
+  }, 40_000);
+});

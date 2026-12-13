@@ -7,9 +7,9 @@ There are two ways to run Scenarios:
 - **The Presenter app**: an Android app for the Presenter's tablet. Enroll it with your TAK Server by scanning a QR code, pick a Scenario, set the Anchor, then Start and Reset.
 - **The command line**, for a laptop or for scripting.
 
-Both publish each Run into the Scenario's **Data Sync**, named in CamelCase with no spaces (`TAKTrainingConvoyDemo` for "Convoy demo"). Participants subscribe to it in ATAK or CloudTAK to see the Run, but it's **read-only** for them. Reset removes everything the Run created from TAK Clients and from the Data Sync.
+Both publish each Run into the Scenario's **Data Sync**. Its name defaults to the Scenario's name in CamelCase with no spaces (`TAKTrainingConvoyDemo` for "Convoy demo"), and you can change it before the Data Sync is created: letters, digits, `-`, `_` and `.` only. Participants subscribe to it in ATAK or CloudTAK to see the Run, but it's **read-only** for them. Reset removes everything the Run created from TAK Clients and from the Data Sync.
 
-Each Data Sync is owned by the device that created it: the tablet, or the machine running the command line. That device keeps the owner token TAK Server issues, and another device can't publish into the same Data Sync. To switch devices, or after reinstalling the app, delete the Data Sync on the TAK Server and the next Start recreates it. See [ADR-0003](docs/adr/0003-data-syncs-read-only-one-owner-device.md).
+Each Data Sync is owned by the device that created it: the tablet, or the machine running the command line. That device keeps the owner token TAK Server issues, and another device can't publish into the same Data Sync. To switch devices, or after reinstalling the app, delete the Data Sync on the TAK Server (or with **Delete** on the device that created it) and the next Start recreates it. See [ADR-0003](docs/adr/0003-data-syncs-read-only-one-owner-device.md).
 
 ## The Presenter app
 
@@ -20,9 +20,11 @@ Each Data Sync is owned by the device that created it: the tablet, or the machin
    - **Pause** it. Actors hold position on TAK Clients rather than greying out.
    - Play it at **1×, 2×, 5× or 10×**.
    - Jump forward to a **Cue**. Markers and positions skipped over are applied, so TAK Clients end up as if the Run had played through.
-5. Participants subscribe to the Data Sync shown under **Run**. To let them subscribe before you start, tap **Create Data Sync** first; Start also creates it if needed. Tap **Reset** when you're done.
+5. Under **Run**, check the **Data Sync name**, or type your own (no spaces; **Default** puts the Scenario's name back). Participants subscribe to that Data Sync. To let them subscribe before you start, tap **Create** first; Start also creates it if needed. Once created, the name is locked. Tap **Reset** when you're done.
 
-If a Run was never Reset (for example, the app was closed mid-Run), tap **Clear Data Sync**. It removes everything in the Scenario's Data Sync from every TAK Client and from the Data Sync. It's available whenever no Run is live.
+If a Run was never Reset (for example, the app was closed mid-Run), tap **Clear**. It removes everything in the Scenario's Data Sync from every TAK Client and from the Data Sync. It's available whenever no Run is live.
+
+**Delete** clears the Data Sync the same way, then deletes it from the TAK Server; Participants lose their subscription. Only the device that created a Data Sync can delete it. Afterwards you can rename it and create it again.
 
 If TAK Server refuses something, the log shows its reason.
 
@@ -54,7 +56,7 @@ npm start -- run scenarios/convoy-demo --server ssl://takserver.local:8089 --anc
 
 While it runs, type `pause`, `resume`, `speed 10`, `cues`, `cue <name>` or `reset`.
 
-`npm start -- clear scenarios/convoy-demo --server …` clears the Scenario's Data Sync, using the same options as `run --data-sync`.
+`npm start -- clear scenarios/convoy-demo --server …` clears the Scenario's Data Sync, and `npm start -- delete …` clears and deletes it. Both use the same options as `run --data-sync`. Add `--data-sync-name <name>` to any of them to use your own name instead of the default.
 
 Add `--insecure` if the server's certificate is self-signed or doesn't match its hostname (demo servers only). Add `--data-sync` to publish into the Scenario's Data Sync (uses the API on port 8443, or `--api <url>`).
 

@@ -1,6 +1,6 @@
 import L from "leaflet";
-import { clearDataSync } from "../clear.ts";
-import { DataSync, dataSyncNameFor, type DataSyncTokens } from "../datasync.ts";
+import { clearDataSync, deleteDataSync } from "../clear.ts";
+import { DataSync, dataSyncNameFor, dataSyncNameProblem, type DataSyncTokens } from "../datasync.ts";
 import { actorStateAt, resolve, scenarioDuration } from "../geo.ts";
 import { RunPlayer, type Speed } from "../run.ts";
 import type { LatLon, Scenario } from "../scenario.ts";
@@ -398,8 +398,54 @@ bridge.onDisconnected((reason) => {
 setInterval(() => state.player && refreshRun(), 1000);
 
 function dataSyncFor(scenario: Scenario, enrollment: Enrollment): DataSync {
-  return new DataSync(dataSyncNameFor(scenario), bridge, enrollment.clientUid, tokensFor(enrollment.host));
+  return new DataSync(dataSyncNameOf(scenario, enrollment.host), bridge, enrollment.clientUid, tokensFor(enrollment.host));
 }
+
+// ---- Data Sync name -----------------------------------------------------
+// Each Scenario's Data Sync name can be changed until this tablet creates it. Names are
+// kept per TAK Server, so the same Scenario can use different names on different servers.
+
+const namesKey = (host: string) => `taktraining.datasync-names.${host}`;
+
+function storedNames(host: string): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(namesKey(host)) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
+function dataSyncNameOf(scenario: Scenario, host = state.enrollment?.host ?? ""): string {
+  return storedNames(host)[scenario.name] ?? dataSyncNameFor(scenario);
+}
+
+function setDataSyncName(scenario: Scenario, name: string) {
+  const host = state.enrollment?.host ?? "";
+  const names = storedNames(host);
+  if (name === dataSyncNameFor(scenario)) delete names[scenario.name];
+  else names[scenario.name] = name;
+  localStorage.setItem(namesKey(host), JSON.stringify(names));
+}
+
+/** The name can't change once this tablet has created the Data Sync: Delete it first. */
+function dataSyncNameLocked(scenario: Scenario): boolean {
+  const e = state.enrollment;
+  return !!e && !!tokensFor(e.host).get(dataSyncNameOf(scenario));
+}
+
+const nameInput = $("data-sync-name") as HTMLInputElement;
+nameInput.addEventListener("input", () => {
+  const scenario = currentScenario();
+  if (!scenario || dataSyncNameLocked(scenario)) return;
+  setDataSyncName(scenario, nameInput.value.trim());
+  update();
+});
+$("data-sync-default").addEventListener("click", () => {
+  const scenario = currentScenario();
+  if (!scenario || dataSyncNameLocked(scenario)) return;
+  setDataSyncName(scenario, dataSyncNameFor(scenario));
+  update();
+});
 
 // Create the Data Sync ahead of the Run, so Participants can subscribe before it starts.
 $("create-data-sync").addEventListener("click", () =>
@@ -443,6 +489,30 @@ $("clear-data-sync").addEventListener("click", () =>
   }),
 );
 
+// Delete: clear the Data Sync off TAK Clients, then delete it from the TAK Server.
+$("delete-data-sync").addEventListener("click", () =>
+  busy(async () => {
+    const scenario = currentScenario();
+    const enrollment = state.enrollment;
+    if (!scenario || !enrollment || state.player) return;
+    const ds = dataSyncFor(scenario, enrollment);
+    if (!confirm(`Delete the Data Sync "${ds.name}" from ${enrollment.host}? Its items are removed from every TAK Client, and Participants lose their subscription.`)) return;
+    try {
+      await bridge.connect();
+      try {
+        const { cleared, failed, deleted } = await deleteDataSync(ds, (xml) => bridge.send(xml));
+        if (!deleted) log(`The Data Sync "${ds.name}" wasn't on ${enrollment.host}. You can rename it and create it again.`);
+        else log(`Deleted the Data Sync "${ds.name}"${cleared.length ? ` and removed ${cleared.length} item${cleared.length === 1 ? "" : "s"} from TAK Clients` : ""}. You can rename it now.`);
+        for (const f of failed) log(`Couldn't remove ${f.item.callsign ?? f.item.uid} from the Data Sync: ${f.reason}`, true);
+      } finally {
+        await bridge.disconnect().catch(() => {});
+      }
+    } catch (err) {
+      log(`Couldn't delete: ${(err as Error).message}`, true);
+    }
+  }),
+);
+
 /** Data Sync owner tokens, kept per TAK Server on this tablet. */
 function tokensFor(host: string): DataSyncTokens {
   const key = `taktraining.datasync-tokens.${host}`;
@@ -456,6 +526,11 @@ function tokensFor(host: string): DataSyncTokens {
   return {
     get: (name) => read()[name],
     set: (name, token) => localStorage.setItem(key, JSON.stringify({ ...read(), [name]: token })),
+    delete: (name) => {
+      const all = read();
+      delete all[name];
+      localStorage.setItem(key, JSON.stringify(all));
+    },
   };
 }
 
@@ -496,21 +571,27 @@ function update() {
   ($("import") as HTMLInputElement).disabled = running;
 
   const dsNote = $("data-sync");
-  if (s) {
-    const code = document.createElement("code");
-    code.textContent = dataSyncNameFor(s);
-    dsNote.replaceChildren("Participants subscribe to the Data Sync ", code, " to see this Run.");
-  } else {
-    dsNote.textContent = "Choose a Scenario.";
-  }
-  const createDs = $("create-data-sync") as HTMLButtonElement;
-  createDs.disabled = running || state.busy || !e || !s;
-  createDs.title = !e ? "Set up the TAK Server first." : "";
-  const clearDs = $("clear-data-sync") as HTMLButtonElement;
-  clearDs.disabled = running || state.busy || !e || !s;
-  clearDs.title = running ? "Use Reset to end the live Run" : !e ? "Set up the TAK Server first." : "";
+  const dsName = s ? dataSyncNameOf(s) : "";
+  const nameProblem = s ? dataSyncNameProblem(dsName) : null;
+  const locked = !!s && dataSyncNameLocked(s);
+  if (document.activeElement !== nameInput || nameInput.value.trim() !== dsName) nameInput.value = dsName;
+  nameInput.disabled = !s || !e || running;
+  nameInput.readOnly = locked;
+  ($("data-sync-default") as HTMLButtonElement).disabled = !s || !e || running || locked || (!!s && dsName === dataSyncNameFor(s));
+  dsNote.classList.toggle("error", !!nameProblem);
+  if (!s) dsNote.textContent = "Choose a Scenario.";
+  else if (nameProblem) dsNote.textContent = nameProblem;
+  else if (locked) dsNote.textContent = "This tablet created this Data Sync. Participants subscribe to it to see the Run. Delete it to change the name.";
+  else dsNote.textContent = "Participants subscribe to this Data Sync to see the Run. You can change the name until the Data Sync is created.";
 
-  const missing = !e ? "Set up the TAK Server first." : !s ? "Choose a Scenario." : relocatable && !state.anchor ? "Set the Anchor first." : "";
+  const dsMissing = !e ? "Set up the TAK Server first." : !s ? "Choose a Scenario." : nameProblem ? "Fix the Data Sync name first." : "";
+  for (const id of ["create-data-sync", "clear-data-sync", "delete-data-sync"]) {
+    const button = $(id) as HTMLButtonElement;
+    button.disabled = running || state.busy || !!dsMissing;
+    button.title = running && id !== "create-data-sync" ? "Use Reset to end the live Run" : dsMissing;
+  }
+
+  const missing = dsMissing || (relocatable && !state.anchor ? "Set the Anchor first." : "");
   const start = $("start") as HTMLButtonElement;
   start.disabled = running || state.busy || !!missing;
   start.title = missing;

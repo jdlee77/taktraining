@@ -45,10 +45,16 @@
 
       <section>
         <h2>Run</h2>
+        <label class="field" for="data-sync-name">Data Sync name</label>
+        <div class="row">
+          <input id="data-sync-name" autocapitalize="off" autocomplete="off" spellcheck="false" aria-describedby="data-sync">
+          <button id="data-sync-default" class="secondary" title="Use the name made from the Scenario">Default</button>
+        </div>
         <p id="data-sync" class="muted"></p>
         <div class="row">
-          <button id="create-data-sync" class="secondary">Create Data Sync</button>
-          <button id="clear-data-sync" class="secondary danger">Clear Data Sync</button>
+          <button id="create-data-sync" class="secondary">Create</button>
+          <button id="clear-data-sync" class="secondary danger">Clear</button>
+          <button id="delete-data-sync" class="secondary danger">Delete</button>
         </div>
         <div class="row">
           <button id="start" class="go">Start</button>

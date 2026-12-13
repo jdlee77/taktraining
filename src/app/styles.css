@@ -111,3 +111,7 @@ h3 { font-size: .8rem; color: var(--muted); margin: 14px 0 6px; font-weight: 600
 
 .muted code { color: var(--text); font: .95em ui-monospace, monospace; }
 button.secondary.danger { color: #ff9a8c; }
+label.field { display: block; font-size: .85rem; color: var(--muted, #9aa7b4); margin-bottom: 4px; }
+#data-sync.error { color: #ff9a8c; }
+input[readonly] { opacity: .75; }
+#data-sync-name { flex: 3; }
