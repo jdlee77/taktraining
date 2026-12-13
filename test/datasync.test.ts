@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DataSync, MemoryTokens, type TakApi } from "../src/datasync.ts";
+import { DataSync, dataSyncNameFor, martiSafe, MemoryTokens, type TakApi } from "../src/datasync.ts";
 import { NodeTakApi } from "../src/node/tak-api.ts";
 import { Run } from "../src/run.ts";
 import { parseScenario } from "../src/scenario.ts";
@@ -9,14 +9,14 @@ describe("Data Sync", () => {
   it("is created read-only for Participants, and changed with this device's owner token", async () => {
     const api = await fakeTakApi();
     const tokens = new MemoryTokens();
-    const name = "TAK Training - Convoy demo";
+    const name = "TAKTrainingConvoyDemo";
     const ds = new DataSync(name, new NodeTakApi(api.url), "tablet-1", tokens);
     expect(await ds.ensure("demo")).toBe(true);
     expect(api.dataSyncRoles.get(name)).toBe("MISSION_READONLY_SUBSCRIBER");
     expect(tokens.get(name)).toBe("owner-token-1");
     expect(await ds.ensure("demo")).toBe(false);
     expect(api.log.filter((l) => l.startsWith("PUT"))).toHaveLength(1);
-    expect(api.log[0]).toBe("GET /Marti/api/missions/TAK%20Training%20-%20Convoy%20demo");
+    expect(api.log[0]).toBe("GET /Marti/api/missions/TAKTrainingConvoyDemo");
 
     await ds.add(["a", "b"]);
     await ds.remove("a");
@@ -40,22 +40,37 @@ describe("Data Sync", () => {
     api.close();
   });
 
-  it("is created in the platform user's groups, so Participants in those groups see it", async () => {
-    const api = await fakeTakApi([
-      { name: "Blue", direction: "IN" },
-      { name: "Blue", direction: "OUT" },
-      { name: "Demo Audience", direction: "OUT" },
-      { name: "Receive Only", direction: "IN" },
-    ]);
+  it("names no groups, so TAK Server uses the Presenter user's own", async () => {
+    const api = await fakeTakApi();
     await new DataSync("X", new NodeTakApi(api.url), "t", new MemoryTokens()).ensure("d");
-    expect(api.dataSyncGroups.get("X")).toEqual(["Blue", "Demo Audience"]);
+    expect(api.dataSyncGroups.get("X")).toEqual([]);
+    expect(api.log).not.toContain("GET /Marti/api/groups/all");
     api.close();
   });
 
-  it("explains permission failures", async () => {
-    const forbidden: TakApi = { request: async () => ({ status: 403, body: "" }) };
+  it("is named in CamelCase without spaces", () => {
+    const named = (name: string) => dataSyncNameFor(parseScenario(`name: "${name}"\nplacement: fixed`));
+    expect(named("Convoy demo")).toBe("TAKTrainingConvoyDemo");
+    expect(named("ISR: night ops (v2)")).toBe("TAKTrainingISRNightOpsV2");
+    expect(named("Café réseau")).toBe("TAKTrainingCafeReseau");
+  });
+
+  it("keeps descriptions to what TAK Server accepts", () => {
+    expect(martiSafe("Five seconds in, a rally point appears; at one\nminute it's \"marked\".")).toBe(
+      "Five seconds in, a rally point appears at one minute its marked.",
+    );
+    expect(martiSafe("x".repeat(400))).toHaveLength(255);
+  });
+
+  it("passes on TAK Server's reason for refusing", async () => {
+    const forbidden: TakApi = {
+      request: async (method) =>
+        method === "GET"
+          ? { status: 404, body: "" }
+          : { status: 403, body: JSON.stringify({ status: "FORBIDDEN", code: 10, message: ": Illegal attempt to create mission by unauthorized group" }) },
+    };
     await expect(new DataSync("X", forbidden, "t", new MemoryTokens()).ensure("d")).rejects.toThrow(
-      /HTTP 403.*certificate isn't allowed/,
+      /HTTP 403: Illegal attempt to create mission by unauthorized group\).*missionCreateGroupsRegex/,
     );
   });
 

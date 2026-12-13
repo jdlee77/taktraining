@@ -43,8 +43,22 @@ export class TakApiError extends Error {
   }
 }
 
+/** The Data Sync name for a Scenario: CamelCase, no spaces, e.g. "TAKTrainingConvoyDemo". */
 export function dataSyncNameFor(scenario: Scenario): string {
-  return `TAK Training - ${scenario.name}`;
+  const words = scenario.name.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
+  return "TAKTraining" + words.map((w) => w[0].toUpperCase() + w.slice(1)).join("");
+}
+
+/**
+ * TAK Server checks text parameters against its "MartiSafeString" pattern and refuses
+ * anything else (such as ; ' " < >). Keep only what it accepts, on one line.
+ */
+export function martiSafe(text: string, maxLength = 255): string {
+  return text
+    .replace(/[^\p{L}\p{N}\s.()!=@#$&^*_\-+[\]{}:,/|\\]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLength);
 }
 
 /**
@@ -69,8 +83,8 @@ export class DataSync {
 
   /**
    * Create the Data Sync unless it already exists. Returns true if it was created.
-   * It is created in the platform user's own groups, so the Participants who share a
-   * group with the Presenter can find it. (Without groups, TAK Server puts it in __ANON__.)
+   * No groups are named: TAK Server then creates it in the platform user's own groups
+   * (unless that user is in __ANON__), so Participants sharing a group with it can find it.
    */
   async ensure(description: string): Promise<boolean> {
     const existing = await this.api.request("GET", this.base);
@@ -88,12 +102,11 @@ export class DataSync {
 
     const query = new URLSearchParams({
       creatorUid: this.creatorUid,
-      description,
+      description: martiSafe(description),
       tool: "public",
       // Participants can see the Run but not change it.
       defaultRole: "MISSION_READONLY_SUBSCRIBER",
     });
-    for (const group of await this.myGroups()) query.append("group", group);
     const created = await this.api.request("PUT", `${this.base}?${query}`);
     if (created.status < 200 || created.status >= 300) this.fail("create", created);
 
@@ -114,19 +127,6 @@ export class DataSync {
     return token ? { MissionAuthorization: `Bearer ${token}` } : {};
   }
 
-  /** The groups the platform's TAK Server user can send to; empty if they can't be read. */
-  async myGroups(): Promise<string[]> {
-    const res = await this.api.request("GET", "/Marti/api/groups/all?useCache=true");
-    if (res.status !== 200) return [];
-    try {
-      const groups = (JSON.parse(res.body).data ?? []) as { name?: string; direction?: string }[];
-      const names = groups.filter((g) => g.name && g.direction !== "IN").map((g) => g.name!);
-      return [...new Set(names)].sort();
-    } catch {
-      return [];
-    }
-  }
-
   async add(uids: string[]): Promise<void> {
     if (!uids.length) return;
     const query = new URLSearchParams({ creatorUid: this.creatorUid });
@@ -142,10 +142,21 @@ export class DataSync {
   }
 
   private fail(action: string, res: TakApiResponse): never {
+    let reason = "";
+    try {
+      // TAK Server explains refusals as {"status": ..., "message": ": <reason>"}.
+      reason = String(JSON.parse(res.body).message ?? "").replace(/^[:\s]+/, "");
+    } catch {
+      // not JSON
+    }
     const hint =
       res.status === 401 || res.status === 403
-        ? " The platform's certificate isn't allowed to do this; check its group and role on the TAK Server."
+        ? " Check the Presenter user's groups on the TAK Server: it needs at least one group, and if the server limits " +
+          "who can create Data Syncs (missionCreateGroupsRegex), one of its groups must match."
         : "";
-    throw new TakApiError(`Couldn't ${action} the Data Sync "${this.name}" (HTTP ${res.status}).${hint}`, res.status);
+    throw new TakApiError(
+      `Couldn't ${action} the Data Sync "${this.name}" (HTTP ${res.status}${reason ? `: ${reason}` : ""}).${hint}`,
+      res.status,
+    );
   }
 }

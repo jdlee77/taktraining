@@ -40,7 +40,7 @@ describe("taktraining run (end to end)", () => {
   it("publishes into the Scenario's Data Sync and empties it on Reset", async () => {
     const tak = await fakeCotPort();
     const api = await fakeTakApi();
-    const name = "TAK Training - Convoy demo";
+    const name = "TAKTrainingConvoyDemo";
     const cli = runCli([
       "run", "scenarios/convoy-demo", "--server", `tcp://127.0.0.1:${tak.port}`,
       "--anchor", "27.95,-82.46", "--data-sync", "--api", api.url,

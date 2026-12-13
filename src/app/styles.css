@@ -108,3 +108,6 @@ h3 { font-size: .8rem; color: var(--muted); margin: 14px 0 6px; font-weight: 600
 .cues button time { color: var(--warn); font-variant-numeric: tabular-nums; }
 .cues li.passed button { text-decoration: line-through; }
 .cues .empty { color: var(--muted); font-size: .9rem; }
+
+#create-data-sync { margin-bottom: 10px; }
+.muted code { color: var(--text); font: .95em ui-monospace, monospace; }

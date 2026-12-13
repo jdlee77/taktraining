@@ -7,20 +7,22 @@ There are two ways to run Scenarios:
 - **The Presenter app**: an Android app for the Presenter's tablet. Enroll it with your TAK Server by scanning a QR code, pick a Scenario, set the Anchor, then Start and Reset.
 - **The command line**, for a laptop or for scripting.
 
-Both publish each Run into the Scenario's **Data Sync** (`TAK Training - <Scenario name>`). Participants subscribe to it in ATAK or CloudTAK to see the Run, but it's **read-only** for them. Reset removes everything the Run created from TAK Clients and from the Data Sync.
+Both publish each Run into the Scenario's **Data Sync**, named in CamelCase with no spaces (`TAKTrainingConvoyDemo` for "Convoy demo"). Participants subscribe to it in ATAK or CloudTAK to see the Run, but it's **read-only** for them. Reset removes everything the Run created from TAK Clients and from the Data Sync.
 
 Each Data Sync is owned by the device that created it: the tablet, or the machine running the command line. That device keeps the owner token TAK Server issues, and another device can't publish into the same Data Sync. To switch devices, or after reinstalling the app, delete the Data Sync on the TAK Server and the next Start recreates it. See [ADR-0003](docs/adr/0003-data-syncs-read-only-one-owner-device.md).
 
 ## The Presenter app
 
 1. Install `taktraining-presenter.apk` on the tablet. Allow installing from this source when Android asks.
-2. On your TAK Server, create a user for the app (for example `presenter`) and generate an enrollment QR code for it. **Put that user in the same groups as your Participants.** Each Data Sync is created in the Presenter user's groups, so only Participants in at least one of those groups can find it.
+2. On your TAK Server, create a user for the app (for example `presenter`) and generate an enrollment QR code for it. **Put that user in the same groups as your Participants, and not in `__ANON__`.** TAK Server creates each Data Sync in the Presenter user's groups, so only Participants in at least one of those groups can find it. If your server limits who can create Data Syncs (`missionCreateGroupsRegex` in CoreConfig), one of the user's groups must match it.
 3. In the app, tap **Scan enrollment QR**. The app creates a key in the tablet's keystore, sends a signing request to the server on port 8446, and keeps the signed certificate and the server's CA.
 4. Choose a Scenario, set the Anchor (tap the map, **Use my position**, or type lat/lon), and tap **Start**. While it plays, you can:
    - **Pause** it. Actors hold position on TAK Clients rather than greying out.
    - Play it at **1×, 2×, 5× or 10×**.
    - Jump forward to a **Cue**. Markers and positions skipped over are applied, so TAK Clients end up as if the Run had played through.
-5. Participants subscribe to the Data Sync shown under **Run**. Tap **Reset** when you're done.
+5. Participants subscribe to the Data Sync shown under **Run**. To let them subscribe before you start, tap **Create Data Sync** first; Start also creates it if needed. Tap **Reset** when you're done.
+
+If TAK Server refuses something, the log shows its reason.
 
 Checked against the TAK Server 5.6 source: enrollment (`/Marti/api/tls/config`, `/Marti/api/tls/signClient/v2`) and the Data Sync API (`/Marti/api/missions/...`). The app creates each Data Sync with the read-only role for Participants. It changes the Data Sync using the owner token returned at creation. Each connection first identifies itself as the owner, because TAK Server drops Data Sync messages from unidentified or read-only senders.
 

@@ -252,7 +252,7 @@ $("start").addEventListener("click", () =>
   busy(async () => {
     const scenario = currentScenario();
     if (!scenario || !state.enrollment) return;
-    const dataSync = new DataSync(dataSyncNameFor(scenario), bridge, state.enrollment.clientUid, tokensFor(state.enrollment.host));
+    const dataSync = dataSyncFor(scenario, state.enrollment);
     try {
       log(`Connecting to ${state.enrollment.host}…`);
       await bridge.connect();
@@ -396,6 +396,25 @@ bridge.onDisconnected((reason) => {
 
 setInterval(() => state.player && refreshRun(), 1000);
 
+function dataSyncFor(scenario: Scenario, enrollment: Enrollment): DataSync {
+  return new DataSync(dataSyncNameFor(scenario), bridge, enrollment.clientUid, tokensFor(enrollment.host));
+}
+
+// Create the Data Sync ahead of the Run, so Participants can subscribe before it starts.
+$("create-data-sync").addEventListener("click", () =>
+  busy(async () => {
+    const scenario = currentScenario();
+    if (!scenario || !state.enrollment) return;
+    const ds = dataSyncFor(scenario, state.enrollment);
+    try {
+      const created = await ds.ensure(scenario.description?.trim() || scenario.name);
+      log(`Data Sync "${ds.name}" ${created ? "created" : "is already set up"}. Participants can subscribe to it now.`);
+    } catch (err) {
+      log((err as Error).message, true);
+    }
+  }),
+);
+
 /** Data Sync owner tokens, kept per TAK Server on this tablet. */
 function tokensFor(host: string): DataSyncTokens {
   const key = `taktraining.datasync-tokens.${host}`;
@@ -448,9 +467,17 @@ function update() {
   ($("import").parentElement as HTMLElement).toggleAttribute("aria-disabled", running);
   ($("import") as HTMLInputElement).disabled = running;
 
-  $("data-sync").textContent = s
-    ? `Participants subscribe to the Data Sync "${dataSyncNameFor(s)}" to see this Run.`
-    : "Choose a Scenario.";
+  const dsNote = $("data-sync");
+  if (s) {
+    const code = document.createElement("code");
+    code.textContent = dataSyncNameFor(s);
+    dsNote.replaceChildren("Participants subscribe to the Data Sync ", code, " to see this Run.");
+  } else {
+    dsNote.textContent = "Choose a Scenario.";
+  }
+  const createDs = $("create-data-sync") as HTMLButtonElement;
+  createDs.disabled = running || state.busy || !e || !s;
+  createDs.title = !e ? "Set up the TAK Server first." : "";
 
   const missing = !e ? "Set up the TAK Server first." : !s ? "Choose a Scenario." : relocatable && !state.anchor ? "Set the Anchor first." : "";
   const start = $("start") as HTMLButtonElement;
