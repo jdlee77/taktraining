@@ -2,9 +2,26 @@
 
 Plays scripted **Scenarios** into a TAK Server so that people holding TAK Clients (ATAK, CloudTAK, other TAK-aware clients) can see what TAK can do. See [CONTEXT.md](CONTEXT.md) for the vocabulary and [docs/adr](docs/adr) for key decisions.
 
-This is the first thin slice: one Scenario, played from the command line through a TAK Server, with **start** and **Reset**.
+There are two ways to run Scenarios:
 
-## Try it
+- **The Presenter app**: an Android app for the Presenter's tablet. Enroll it with your TAK Server by scanning a QR code, pick a Scenario, set the Anchor, then Start and Reset.
+- **The command line**, for a laptop or for scripting.
+
+Both publish each Run into the Scenario's **Data Sync** (`TAK Training - <Scenario name>`). Participants subscribe to it in ATAK or CloudTAK to see the Run. Reset removes everything the Run created from TAK Clients and from the Data Sync.
+
+## The Presenter app
+
+1. Install `taktraining-presenter.apk` on the tablet. Allow installing from this source when Android asks.
+2. On your TAK Server, create a user for the app (for example `presenter`). Give it permission to create Data Syncs, and generate an enrollment QR code for it.
+3. In the app, tap **Scan enrollment QR**. The app creates a key in the tablet's keystore, sends a signing request to the server on port 8446, and keeps the signed certificate and the server's CA.
+4. Choose a Scenario, set the Anchor (tap the map, **Use my position**, or type lat/lon), and tap **Start**.
+5. Participants subscribe to the Data Sync shown under **Run**. Tap **Reset** when you're done.
+
+The tablet needs to reach the TAK Server on ports **8446** (enrollment), **8089** (CoT) and **8443** (Data Sync API). After enrollment, the app trusts only the CA your server returned. It doesn't check host names, because TAK Server certificates rarely include them.
+
+To share a Scenario, zip its folder and use **Import Scenario (.zip)** in the app.
+
+## The command line
 
 Requires Node 20+.
 
@@ -24,7 +41,7 @@ npm start -- run scenarios/convoy-demo --server ssl://takserver.local:8089 --anc
   --cert taktraining.p12 --passphrase atakatak --ca ca.pem
 ```
 
-Add `--insecure` if the server's certificate is self-signed or doesn't match its hostname (demo servers only).
+Add `--insecure` if the server's certificate is self-signed or doesn't match its hostname (demo servers only). Add `--data-sync` to publish into the Scenario's Data Sync (uses the API on port 8443, or `--api <url>`).
 
 On a TAK Client connected to the same server, pan to the Anchor. You should see **ALPHA-1** driving a 600 m square, a **RALLY POINT** after 5 s and **OBJ GOLD** after 1 minute. Type `reset` (or press Ctrl+C) and they disappear from every TAK Client.
 
@@ -39,10 +56,24 @@ Each Scenario is a folder holding `scenario.yaml`. See [scenarios/convoy-demo/sc
 ## Development
 
 ```sh
-npm test           # unit tests plus an end-to-end test against a stand-in TAK Server
+npm test           # unit tests plus end-to-end tests against a stand-in TAK Server
 npm run typecheck
+npm run build:web -- /tmp/www   # build the console; open /tmp/www/index.html for a simulated server
 ```
 
-## Not in this slice yet
+Building the app needs the Android SDK (platform 36) and JDK 17+:
 
-Presenter console, pause, speed and Cues, other event types (routes, shapes, alerts, chat), onboarding for Participants, the Embedded Server, and recording Scenarios. Not yet checked on a real TAK Server or device.
+```sh
+scripts/make-dev-keystore.sh   # once: a development signing key (not committed)
+npm run build:apk              # → android/app/build/outputs/apk/release/app-release.apk
+```
+
+Replace the development key with your organisation's before distributing the app. Tablets won't update an app signed with a different key.
+
+The app is a WebView around the console in `src/app` (the same engine as the command line). The native code in `android/` handles QR enrollment, keeps the certificate in Android's keystore, and makes the TLS connections. See [ADR-0002](docs/adr/0002-presenter-app-is-standalone-android.md).
+
+## Not built yet
+
+Pause, speed and Cues; other event types (routes, shapes, alerts, chat); saved Anchor locations; onboarding for Participants; the Embedded Server; and recording Scenarios.
+
+**Not yet checked on a real TAK Server or tablet.** The engine, console and Data Sync calls are tested against stand-in servers. The Android native code (enrollment, keystore, TLS) compiles, but hasn't run on a device yet.

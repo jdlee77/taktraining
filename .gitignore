@@ -9,3 +9,5 @@ android/app/build/
 android/local.properties
 *.keystore
 *.jks
+android/signing.properties
+dist/
