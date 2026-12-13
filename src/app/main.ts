@@ -6,6 +6,8 @@ import { snapshotAt, type ShownRoute, type ShownShape } from "../snapshot.ts";
 import { RunPlayer, type Speed } from "../run.ts";
 import type { LatLon, Scenario } from "../scenario.ts";
 import { nativeBridge, type Enrollment } from "./bridge.ts";
+import { loadSettings } from "../builder/store.ts";
+import { FALLBACK_TILES, OSM_TILES, serviceForUrl, tilesRefused } from "../tiles.ts";
 import { importZip, listScenarios, removeImported, type LibraryEntry } from "./library.ts";
 import { pendingTestRun, testDataSyncSuffix } from "./test-run.ts";
 
@@ -39,10 +41,26 @@ function log(message: string, error = false) {
 // ---- Map ----------------------------------------------------------------
 
 const map = L.map("map", { zoomControl: true, attributionControl: true }).setView([39.5, -98.35], 4);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 19,
-  attribution: "© OpenStreetMap contributors",
-}).addTo(map);
+// The map chosen in the Builder's settings (they share storage on the tablet).
+function addTiles(url: string, attribution: string): L.TileLayer {
+  const service = serviceForUrl(url);
+  return L.tileLayer(url, {
+    maxZoom: 20,
+    maxNativeZoom: service?.maxNativeZoom ?? 19,
+    subdomains: service?.subdomains ?? "abc",
+    attribution: service?.attribution ?? attribution,
+  }).addTo(map);
+}
+const mapSettings = loadSettings();
+const tiles = addTiles(mapSettings.tileUrl || OSM_TILES, mapSettings.tileAttribution);
+if ((mapSettings.tileUrl || OSM_TILES) === OSM_TILES) {
+  void tilesRefused(OSM_TILES).then((refused) => {
+    if (!refused) return;
+    tiles.remove();
+    addTiles(FALLBACK_TILES.url, FALLBACK_TILES.attribution).bringToBack();
+    log(`OpenStreetMap refused map tiles, so the map is ${FALLBACK_TILES.name}. Choose another under Build → ⚙.`);
+  });
+}
 const preview = L.layerGroup().addTo(map);
 const live = L.layerGroup().addTo(map);
 

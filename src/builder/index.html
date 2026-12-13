@@ -173,9 +173,12 @@
   <dialog id="settings-dialog">
     <form method="dialog" class="dialog-body">
       <h2>Settings</h2>
-      <label class="field">Map tiles URL<input id="tile-url" spellcheck="false" placeholder="https://tile.openstreetmap.org/{z}/{x}/{y}.png"></label>
-      <p class="muted">Any XYZ tile service, such as satellite imagery, using {z}, {x} and {y}. Leave empty for OpenStreetMap.</p>
-      <label class="field">Map attribution<input id="tile-attribution" placeholder="© OpenStreetMap contributors"></label>
+      <label class="field">Map<select id="tile-service"></select></label>
+      <div id="custom-tiles">
+        <label class="field">Map tiles URL<input id="tile-url" spellcheck="false" placeholder="https://tiles.example.org/{z}/{x}/{y}.png"></label>
+        <p class="muted">Any XYZ tile service, using {z}, {x} and {y} (in any order).</p>
+        <label class="field">Map attribution<input id="tile-attribution" placeholder="© the map's owner"></label>
+      </div>
       <label class="field">Speeds in<select id="unit">
         <option value="auto">Each Actor's usual unit (knots in the air and at sea)</option>
         <option value="km/h">km/h</option><option value="mph">mph</option><option value="kn">knots</option><option value="m/s">m/s</option>

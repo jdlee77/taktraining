@@ -15,7 +15,8 @@ export interface Settings {
   walkingUrl: string;
 }
 
-export const OSM_TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+import { OSM_TILES } from "../tiles.ts";
+export { OSM_TILES };
 const DEFAULT_SETTINGS: Settings = {
   tileUrl: OSM_TILES,
   tileAttribution: "© OpenStreetMap contributors",

@@ -97,7 +97,7 @@ To host it, run `npm run build:pages` and publish `dist/pages/index.html` on any
 14. **Measure** (over the map) shows the distance and true bearing between points you tap, and the total; right-click or long-press undoes the last point. Distances are in km, or miles or nautical miles when ⚙ uses mph or knots. Each Path and Route also shows its length, and a Path how long it takes.
 15. **Issues** lists errors (which stop export) and warnings. **Export zip** downloads the Scenario; in the Presenter app, tap **Import Scenario (.zip)**. **Open zip** edits an exported Scenario again.
 
-Undo and redo with ↶ ↷ (or Ctrl+Z, Ctrl+Shift+Z). Space plays and pauses the preview. Under ⚙ you can use another map, such as satellite imagery, with any `{z}/{x}/{y}` tile URL.
+Undo and redo with ↶ ↷ (or Ctrl+Z, Ctrl+Shift+Z). Space plays and pauses the preview. Under ⚙ you can choose the map: OpenStreetMap (the default), CARTO streets, Esri satellite imagery, or your own XYZ tile URL (`{z}`, `{x}` and `{y}` in any order). OpenStreetMap refuses some pages, for example the Builder opened straight from a file, with an "Access blocked" picture; the Builder and the Presenter console check for that and switch to CARTO streets, saying so. On the tablet, the console uses the map chosen in the Build screen.
 
 Not in the Builder yet: KML export. On the tablet, the Builder is the app's **Build** screen, which can also add Scenarios to the library and Test Run them (see above).
 

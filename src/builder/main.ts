@@ -27,6 +27,7 @@ import {
   parseCotType, searchSymbols, withAffiliation, type Affiliation, type SymbolEntry,
 } from "./symbols.ts";
 import { currentDraftId, deleteDraft, loadDrafts, loadSettings, OSM_TILES, saveDraft, saveSettings } from "./store.ts";
+import { FALLBACK_TILES, serviceForUrl, TILE_SERVICES, tilesRefused, tileUrlProblem } from "../tiles.ts";
 import { defaultsFor, fromUnit, toUnit, type SpeedUnit } from "./units.ts";
 
 // ---- Small DOM helpers ----------------------------------------------------
@@ -1610,9 +1611,29 @@ $("symbol-raw").addEventListener("keydown", (e) => {
 
 const map = L.map("map", { zoomControl: true, attributionControl: true, doubleClickZoom: false }).setView([27.95, -82.46], 13);
 let tiles: L.TileLayer | undefined;
+/** Set once OpenStreetMap has refused this page; until then, unknown. */
+let osmRefused: boolean | undefined;
 function applyTiles() {
   tiles?.remove();
-  tiles = L.tileLayer(settings.tileUrl || OSM_TILES, { maxZoom: 20, maxNativeZoom: 19, attribution: settings.tileAttribution || "" }).addTo(map);
+  let url = settings.tileUrl || OSM_TILES;
+  if (url === OSM_TILES && osmRefused) url = FALLBACK_TILES.url;
+  const service = serviceForUrl(url);
+  tiles = L.tileLayer(url, {
+    maxZoom: 20,
+    maxNativeZoom: service?.maxNativeZoom ?? 19,
+    subdomains: service?.subdomains ?? "abc",
+    attribution: service?.attribution ?? settings.tileAttribution ?? "",
+  }).addTo(map);
+  if (url === OSM_TILES && osmRefused === undefined) {
+    // OpenStreetMap blocks some pages (such as this one opened as a file) with an
+    // "Access blocked" picture: check, and use another map if so.
+    void tilesRefused(OSM_TILES).then((refused) => {
+      osmRefused = refused;
+      if (!refused || (settings.tileUrl || OSM_TILES) !== OSM_TILES) return;
+      applyTiles();
+      toast(`OpenStreetMap refused map tiles for this page${location.protocol === "file:" ? " (it does when the Builder is opened as a file)" : ""}, so the map is ${FALLBACK_TILES.name}. Choose another under ⚙.`);
+    });
+  }
 }
 applyTiles();
 const pathsLayer = L.layerGroup().addTo(map);
@@ -2931,8 +2952,11 @@ $("import-go").addEventListener("click", () => {
 });
 
 $("settings").addEventListener("click", () => {
-  $<HTMLInputElement>("tile-url").value = settings.tileUrl === OSM_TILES ? "" : settings.tileUrl;
-  $<HTMLInputElement>("tile-attribution").value = settings.tileAttribution;
+  const service = serviceForUrl(settings.tileUrl || OSM_TILES);
+  $<HTMLSelectElement>("tile-service").value = service?.id ?? "custom";
+  $<HTMLInputElement>("tile-url").value = service ? "" : settings.tileUrl;
+  $<HTMLInputElement>("tile-attribution").value = service ? "" : settings.tileAttribution;
+  showCustomTiles();
   $<HTMLSelectElement>("unit").value = settings.unit;
   $<HTMLInputElement>("driving-url").value = settings.drivingUrl;
   $<HTMLInputElement>("walking-url").value = settings.walkingUrl;
@@ -2940,22 +2964,33 @@ $("settings").addEventListener("click", () => {
   $<HTMLInputElement>("walking-url").placeholder = DEFAULT_ROUTING.walking;
   $<HTMLDialogElement>("settings-dialog").showModal();
 });
-$("save-settings").addEventListener("click", () => {
-  const url = $<HTMLInputElement>("tile-url").value.trim();
-  if (url && !/^https?:\/\/.*\{z\}.*\{x\}.*\{y\}/.test(url)) {
-    toast("A tile URL needs {z}, {x} and {y}, like https://tile.openstreetmap.org/{z}/{x}/{y}.png", true);
+$<HTMLSelectElement>("tile-service").replaceChildren(
+  ...TILE_SERVICES.map((s) => h("option", { value: s.id }, s.name + (s.url === OSM_TILES ? " (the default)" : ""))),
+  h("option", { value: "custom" }, "Your own tile service"),
+);
+const showCustomTiles = () => ($("custom-tiles").hidden = $<HTMLSelectElement>("tile-service").value !== "custom");
+$("tile-service").addEventListener("change", showCustomTiles);
+
+$("save-settings").addEventListener("click", (e) => {
+  const chosen = TILE_SERVICES.find((s) => s.id === $<HTMLSelectElement>("tile-service").value);
+  const url = chosen ? chosen.url : $<HTMLInputElement>("tile-url").value.trim();
+  const problem = tileUrlProblem(url);
+  if (problem) {
+    e.preventDefault();
+    toast(`${problem} For example https://tile.openstreetmap.org/{z}/{x}/{y}.png`, true);
     return;
   }
   const routing = (id: string) => $<HTMLInputElement>(id).value.trim().replace(/\/+$/, "");
   for (const id of ["driving-url", "walking-url"]) {
     if (routing(id) && !/^https?:\/\/\S+$/.test(routing(id))) {
+      e.preventDefault();
       toast("A routing service is a web address, like https://router.example.org/route/v1/driving", true);
       return;
     }
   }
   settings = {
-    tileUrl: url || OSM_TILES,
-    tileAttribution: $<HTMLInputElement>("tile-attribution").value.trim() || (url ? "" : "© OpenStreetMap contributors"),
+    tileUrl: url,
+    tileAttribution: chosen ? chosen.attribution : $<HTMLInputElement>("tile-attribution").value.trim(),
     unit: $<HTMLSelectElement>("unit").value as SpeedUnit | "auto",
     drivingUrl: routing("driving-url"),
     walkingUrl: routing("walking-url"),
