@@ -22,6 +22,14 @@ _Avoid_: Marker (taken by TAK), checkpoint, chapter, bookmark
 The location a relocatable Scenario is placed around, chosen by the Presenter when a Run starts. A Scenario is either relocatable (positions relative to the Anchor) or fixed (absolute coordinates).
 _Avoid_: Origin, center, reference point
 
+**Lasting Event**:
+A timeline event whose effect stays on TAK Clients (an Actor's position, a marker, a shape). When a Cue jump skips one, its result is still applied.
+_Avoid_: Stateful event, persistent event
+
+**Momentary Event**:
+A timeline event that only matters when it happens (an alert, a chat message). When a Cue jump skips one, it is dropped.
+_Avoid_: Transient event, notification
+
 ### Playing
 
 **Run**:
@@ -29,7 +37,7 @@ One play of a Scenario, from start to reset or stop, for one audience. A Scenari
 _Avoid_: Session, playback, instance, execution
 
 **Reset**:
-Ending a Run and removing everything that Run put onto TAK Clients.
+Ending a Run and removing everything that Run put onto TAK Clients; optionally also removing Participant Content.
 _Avoid_: Clear, wipe, cleanup
 
 ### People and devices
@@ -41,6 +49,10 @@ _Avoid_: Operator, instructor, admin
 **Participant**:
 An audience member whose TAK device is connected while a Scenario plays. They may interact (drop markers, chat) but are not assessed.
 _Avoid_: Trainee, student, user
+
+**Participant Content**:
+Anything a Participant creates on their TAK Client during a Run (markers, shapes, chat). It is shown live to the Presenter but not kept after the Run.
+_Avoid_: User content, inputs
 
 **TAK Client**:
 The TAK software on a Participant's device. Supported clients are ATAK, CloudTAK and other TAK-aware clients.
