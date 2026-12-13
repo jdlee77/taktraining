@@ -40,7 +40,13 @@ export function fakeTakApi(myGroups: { name: string; direction: string }[] = [])
       if (!m) return void res.writeHead(404).end();
       const name = decodeURIComponent(m[1]);
       const ds = dataSyncs.get(name);
-      if (!m[2] && req.method === "GET") return void res.writeHead(ds ? 200 : 404).end();
+      if (!m[2] && req.method === "GET") {
+        if (!ds) return void res.writeHead(404).end();
+        const uids = [...ds].map((uid) => ({ data: uid, creatorUid: "x", details: { type: "a-f-G-U-C", callsign: uid } }));
+        return void res
+          .writeHead(200, { "Content-Type": "application/json" })
+          .end(JSON.stringify({ version: "3", type: "Mission", data: [{ name, uids }] }));
+      }
       if (!m[2] && req.method === "PUT") {
         if (!url.searchParams.get("creatorUid")) return void res.writeHead(400).end();
         dataSyncs.set(name, new Set());

@@ -66,3 +66,28 @@ describe("taktraining run (end to end)", () => {
     expect(cli.output()).toContain(`Publishing into Data Sync "${name}"`);
   }, 30_000);
 });
+
+describe("taktraining clear (end to end)", () => {
+  it("clears what a Run left behind when it was never reset", async () => {
+    const tak = await fakeCotPort();
+    const api = await fakeTakApi();
+    const name = "TAKTrainingConvoyDemo";
+    const tokens = join(mkdtempSync(join(tmpdir(), "tt-")), "tokens.json");
+    const common = ["--server", `tcp://127.0.0.1:${tak.port}`, "--api", api.url, "--uid", "presenter-laptop", "--tokens", tokens];
+
+    // A Run that dies without Reset (like an app closed mid-Run).
+    const run = spawn("npx", ["tsx", "src/cli.ts", "run", "scenarios/convoy-demo", "--anchor", "27.95,-82.46", "--data-sync", ...common]);
+    await until(() => (api.dataSyncs.get(name)?.size ?? 0) === 2, 15_000);
+    run.kill("SIGKILL");
+    await new Promise((r) => run.on("exit", r));
+
+    const clear = runCli(["clear", "scenarios/convoy-demo", ...common]);
+    const code = await clear.exit();
+    tak.close();
+    api.close();
+
+    expect(code, clear.output()).toBe(0);
+    expect(clear.output()).toContain(`Cleared 2 items from TAK Clients and the Data Sync "${name}"`);
+    expect(api.dataSyncs.get(name)!.size).toBe(0);
+  }, 40_000);
+});

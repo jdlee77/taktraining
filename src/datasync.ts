@@ -34,6 +34,13 @@ export class MemoryTokens implements DataSyncTokens {
   set = (name: string, token: string) => void this.tokens.set(name, token);
 }
 
+/** One item in a Data Sync, as TAK Server lists it. */
+export interface DataSyncItem {
+  uid: string;
+  type?: string;
+  callsign?: string;
+}
+
 export class TakApiError extends Error {
   constructor(
     message: string,
@@ -125,6 +132,18 @@ export class DataSync {
     const token = this.tokens.get(this.name);
     // MissionAuthorization keeps the token separate from the certificate-based login.
     return token ? { MissionAuthorization: `Bearer ${token}` } : {};
+  }
+
+  /** Everything currently in the Data Sync. */
+  async contents(): Promise<DataSyncItem[]> {
+    const res = await this.api.request("GET", this.base, undefined, this.ownerHeaders());
+    if (res.status === 404) return [];
+    if (res.status !== 200) this.fail("read", res);
+    type Listed = { data?: string; details?: { type?: string; callsign?: string } };
+    const uids: Listed[] = JSON.parse(res.body).data?.[0]?.uids ?? [];
+    return uids
+      .filter((u) => typeof u.data === "string" && u.data.length > 0)
+      .map((u) => ({ uid: u.data!, type: u.details?.type, callsign: u.details?.callsign }));
   }
 
   async add(uids: string[]): Promise<void> {

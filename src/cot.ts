@@ -48,7 +48,7 @@ export function buildEvent(e: CotEvent): string {
 /** A message telling TAK Clients to remove the item with `targetUid` from their maps. */
 export function buildDelete(targetUid: string, targetType: string, time: Date, dataSync?: string): string {
   return buildEvent({
-    uid: `${targetUid}.delete.${time.getTime()}`,
+    uid: `${targetUid}.delete.${globalThis.crypto.randomUUID().slice(0, 8)}`,
     type: "t-x-d-d",
     how: "h-g-i-g-o",
     time,

@@ -1,6 +1,7 @@
 #!/usr/bin/env -S npx tsx
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
+import { clearDataSync } from "./clear.ts";
 import { DataSync, dataSyncNameFor } from "./datasync.ts";
 import { loadScenario } from "./node/load.ts";
 import { NodeTakApi } from "./node/tak-api.ts";
@@ -13,7 +14,12 @@ const USAGE = `Play a Scenario into a TAK Server.
 
 Usage:
   taktraining run <scenario-folder> --server <url> [options]
+  taktraining clear <scenario-folder> --server <url> [options]
   taktraining check <scenario-folder>
+
+"clear" removes everything in the Scenario's Data Sync from TAK Clients and
+from the Data Sync, such as leftovers from a Run that was never reset. It uses
+the same --api, --uid and --tokens as "run --data-sync".
 
 Options:
   --server <url>        tcp://host:8087 or ssl://host:8089
@@ -68,13 +74,26 @@ async function main(argv: string[]): Promise<number> {
     );
     return 0;
   }
-  if (command !== "run") {
+  if (command !== "run" && command !== "clear") {
     console.error(`unknown command "${command}"\n\n${USAGE}`);
     return 2;
   }
   if (!values.server) {
     console.error("--server is required");
     return 2;
+  }
+
+  if (command === "clear") {
+    const tls = { certP12: values.cert, passphrase: values.passphrase, caPem: values.ca, insecure: values.insecure };
+    const server = new TakServerConnection({ url: values.server, ...tls });
+    await server.connect();
+    const apiUrl = values.api ?? `https://${new URL(values.server).hostname}:8443`;
+    const ds = new DataSync(dataSyncNameFor(scenario), new NodeTakApi(apiUrl, tls), values.uid, new FileTokens(values.tokens));
+    const { cleared, failed } = await clearDataSync(ds, server.send);
+    await server.close();
+    console.log(`Cleared ${cleared.length} item${cleared.length === 1 ? "" : "s"} from TAK Clients and the Data Sync "${ds.name}".`);
+    for (const f of failed) console.error(`Couldn't remove ${f.item.callsign ?? f.item.uid}: ${f.reason}`);
+    return failed.length ? 1 : 0;
   }
 
   const anchor = values.anchor ? parseAnchor(values.anchor) : undefined;

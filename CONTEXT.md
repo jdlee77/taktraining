@@ -42,7 +42,11 @@ _Avoid_: Elapsed time, clock, mission time
 
 **Reset**:
 Ending a Run and removing everything that Run put onto TAK Clients; optionally also removing Participant Content.
-_Avoid_: Clear, wipe, cleanup
+_Avoid_: Wipe, cleanup, stop
+
+**Clear**:
+Removing everything in a Scenario's Data Sync from TAK Clients and from the Data Sync, outside of any Run. For leftovers, such as a Run that was never Reset. Unlike Reset, it isn't tied to one Run.
+_Avoid_: Purge, wipe, Reset (which ends a live Run)
 
 ### People and devices
 

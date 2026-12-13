@@ -1,4 +1,5 @@
 import L from "leaflet";
+import { clearDataSync } from "../clear.ts";
 import { DataSync, dataSyncNameFor, type DataSyncTokens } from "../datasync.ts";
 import { actorStateAt, resolve, scenarioDuration } from "../geo.ts";
 import { RunPlayer, type Speed } from "../run.ts";
@@ -415,6 +416,33 @@ $("create-data-sync").addEventListener("click", () =>
   }),
 );
 
+// Clear: remove everything in the Data Sync from TAK Clients and the Data Sync, outside a Run.
+$("clear-data-sync").addEventListener("click", () =>
+  busy(async () => {
+    const scenario = currentScenario();
+    const enrollment = state.enrollment;
+    if (!scenario || !enrollment || state.player) return;
+    const ds = dataSyncFor(scenario, enrollment);
+    try {
+      const items = await ds.contents();
+      if (!items.length) return log(`The Data Sync "${ds.name}" is already empty.`);
+      const n = `${items.length} item${items.length === 1 ? "" : "s"}`;
+      if (!confirm(`Remove all ${n} in "${ds.name}" from every TAK Client and from the Data Sync?`)) return;
+
+      await bridge.connect();
+      try {
+        const { cleared, failed } = await clearDataSync(ds, (xml) => bridge.send(xml));
+        log(`Cleared ${cleared.length} of ${n} from TAK Clients and the Data Sync "${ds.name}".`);
+        for (const f of failed) log(`Couldn't remove ${f.item.callsign ?? f.item.uid}: ${f.reason}`, true);
+      } finally {
+        await bridge.disconnect().catch(() => {});
+      }
+    } catch (err) {
+      log(`Couldn't clear: ${(err as Error).message}`, true);
+    }
+  }),
+);
+
 /** Data Sync owner tokens, kept per TAK Server on this tablet. */
 function tokensFor(host: string): DataSyncTokens {
   const key = `taktraining.datasync-tokens.${host}`;
@@ -478,6 +506,9 @@ function update() {
   const createDs = $("create-data-sync") as HTMLButtonElement;
   createDs.disabled = running || state.busy || !e || !s;
   createDs.title = !e ? "Set up the TAK Server first." : "";
+  const clearDs = $("clear-data-sync") as HTMLButtonElement;
+  clearDs.disabled = running || state.busy || !e || !s;
+  clearDs.title = running ? "Use Reset to end the live Run" : !e ? "Set up the TAK Server first." : "";
 
   const missing = !e ? "Set up the TAK Server first." : !s ? "Choose a Scenario." : relocatable && !state.anchor ? "Set the Anchor first." : "";
   const start = $("start") as HTMLButtonElement;

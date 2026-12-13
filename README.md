@@ -22,6 +22,8 @@ Each Data Sync is owned by the device that created it: the tablet, or the machin
    - Jump forward to a **Cue**. Markers and positions skipped over are applied, so TAK Clients end up as if the Run had played through.
 5. Participants subscribe to the Data Sync shown under **Run**. To let them subscribe before you start, tap **Create Data Sync** first; Start also creates it if needed. Tap **Reset** when you're done.
 
+If a Run was never Reset (for example, the app was closed mid-Run), tap **Clear Data Sync**. It removes everything in the Scenario's Data Sync from every TAK Client and from the Data Sync. It's available whenever no Run is live.
+
 If TAK Server refuses something, the log shows its reason.
 
 Checked against the TAK Server 5.6 source: enrollment (`/Marti/api/tls/config`, `/Marti/api/tls/signClient/v2`) and the Data Sync API (`/Marti/api/missions/...`). The app creates each Data Sync with the read-only role for Participants. It changes the Data Sync using the owner token returned at creation. Each connection first identifies itself as the owner, because TAK Server drops Data Sync messages from unidentified or read-only senders.
@@ -51,6 +53,8 @@ npm start -- run scenarios/convoy-demo --server ssl://takserver.local:8089 --anc
 ```
 
 While it runs, type `pause`, `resume`, `speed 10`, `cues`, `cue <name>` or `reset`.
+
+`npm start -- clear scenarios/convoy-demo --server …` clears the Scenario's Data Sync, using the same options as `run --data-sync`.
 
 Add `--insecure` if the server's certificate is self-signed or doesn't match its hostname (demo servers only). Add `--data-sync` to publish into the Scenario's Data Sync (uses the API on port 8443, or `--api <url>`).
 

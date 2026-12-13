@@ -125,7 +125,11 @@ export class MockBridge implements NativeBridge {
     const [, name, contents] = /^\/Marti\/api\/missions\/([^/]+)(\/contents)?$/.exec(url.pathname) ?? [];
     const key = decodeURIComponent(name ?? "");
     const ds = this.dataSyncs.get(key);
-    if (!contents && method === "GET") return { status: ds ? 200 : 404, body: "" };
+    if (!contents && method === "GET") {
+      if (!ds) return { status: 404, body: "" };
+      const uids = [...ds].map((uid) => ({ data: uid, details: { type: "a-f-G-U-C" } }));
+      return { status: 200, body: JSON.stringify({ data: [{ name: key, uids }] }) };
+    }
     if (!contents && method === "PUT") {
       this.dataSyncs.set(key, new Set());
       return { status: 201, body: JSON.stringify({ data: [{ name: key, token: "mock-owner-token" }] }) };
