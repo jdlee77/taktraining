@@ -26,6 +26,13 @@ export function findIssues(d: Draft): Issue[] {
   if (d.placement === "relocatable" && !d.anchor) error("Place the design Anchor: a relocatable Scenario is built around it.");
   if (!d.actors.length && !d.markers.length && !d.routes.length && !d.shapes.length) error("Add at least one Actor, marker, Route or Shape.");
 
+  if (d.placement === "relocatable") {
+    for (const x of [...d.actors, ...d.routes].filter((x) => x.snapped)) {
+      const name = "callsign" in x ? x.callsign : x.name;
+      warn(`${name || "A Path"} was snapped to roads, but the Scenario is relocatable: placed somewhere else it won't follow the roads there.`, x.id);
+    }
+  }
+
   const ids = allIds(d);
   for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) error(`Two items share the id "${id}".`, id);
 

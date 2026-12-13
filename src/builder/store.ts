@@ -10,6 +10,9 @@ export interface Settings {
   tileUrl: string;
   tileAttribution: string;
   unit: SpeedUnit | "auto";
+  /** OSRM-compatible routing services for snapping to roads; empty means the public ones. */
+  drivingUrl: string;
+  walkingUrl: string;
 }
 
 export const OSM_TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
@@ -17,6 +20,8 @@ const DEFAULT_SETTINGS: Settings = {
   tileUrl: OSM_TILES,
   tileAttribution: "© OpenStreetMap contributors",
   unit: "auto",
+  drivingUrl: "",
+  walkingUrl: "",
 };
 
 function read<T>(key: string, fallback: T): T {

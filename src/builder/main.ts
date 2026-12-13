@@ -1,6 +1,6 @@
 /** The Scenario Builder: where an Author builds, previews and checks a Scenario, then exports it as a zip. */
 import L from "leaflet";
-import { destination, distance, planPath, scenarioDuration, type PathPlan } from "../geo.ts";
+import { bearing, destination, distance, planPath, rectangleCorners, scenarioDuration, type PathPlan } from "../geo.ts";
 import {
   ALERT_KINDS, formatOffset, parseOffset, parseScenario, PATH_ENDS, ROUTE_METHODS, TEAM_COLORS, TEAM_ROLES,
   type AlertKind, type LatLon, type PathEnd, type RouteMethod, type Scenario, type ShapeKind,
@@ -16,6 +16,8 @@ import { History } from "./history.ts";
 import { NOT_YET, PUBLIC_SAFETY, searchPublicSafety } from "./public-safety.ts";
 import { colorForType, iconFor, iconImage } from "./icons.ts";
 import { findIssues, type Issue } from "./issues.ts";
+import { addImported, ImportError, readGeoFile, type Imported, type LinesAs } from "./importer.ts";
+import { DEFAULT_ROUTING, RoadError, snapToRoads, type RoadProfile } from "./roads.ts";
 import { closestOnSegment, simplify } from "./simplify.ts";
 import {
   AFFILIATIONS, ATAK_MARKERS, CATALOGUE, DIMENSIONS, PINNED, affiliationOf, cotType, describeType, findSymbol,
@@ -76,7 +78,7 @@ type ItemKind = "actor" | "marker" | "route" | "shape" | "alert" | "chat";
 type Selection = { kind: ItemKind | "cue"; id: string } | null;
 const LISTS = { actor: "actors", marker: "markers", route: "routes", shape: "shapes", alert: "alerts", chat: "chats" } as const;
 const ITEM_KINDS = Object.keys(LISTS) as ItemKind[];
-type Tool = "select" | "draw" | "tap" | "marker" | "anchor";
+type Tool = "select" | "draw" | "tap" | "marker" | "anchor" | "measure";
 
 let settings = loadSettings();
 let draft: Draft = initialDraft();
@@ -749,9 +751,16 @@ function actorEditor(a: DraftActor): Child[] {
       h("button", {
         class: "secondary danger",
         disabled: !a.path.points.length,
-        onclick: () => changeItem<DraftActor>("actor", a.id, (x) => (x.path.points = [])),
+        onclick: () => changeItem<DraftActor>("actor", a.id, (x) => {
+          x.path.points = [];
+          delete x.snapped;
+        }),
       }, "Clear Path"),
     ),
+    a.path.points.length > 1
+      ? h("p", { class: "muted", dataset: { key: "path-length" } }, `${formatDistance(lengthOf(a.path.points))}${plan ? `, ${fmt(plan.duration)}${plan.loops ? " a lap" : ""} from appearing to the end` : ""}.`)
+      : null,
+    roadsTool("actor", a),
     a.path.points.length > 1
       ? h("button", { class: "secondary", onclick: () => routeFromPath(a) }, "Make a Route from this Path")
       : null,
@@ -1081,6 +1090,68 @@ function remarksField(kind: "route" | "shape", item: { id: string; remarks?: str
   }));
 }
 
+// ---- Distances and snapping to roads ---------------------------------------------
+
+const lengthOf = (pts: LatLon[]) => pts.reduce((sum, p, i) => (i ? sum + distance(pts[i - 1], p) : 0), 0);
+
+/** A distance in the Author's units: miles with mph, nautical miles with knots, otherwise km. */
+function formatDistance(metres: number): string {
+  if (settings.unit === "mph") return metres < 1609 ? `${Math.round(metres * FEET)} ft` : `${(metres / 1609.344).toFixed(2)} mi`;
+  if (settings.unit === "kn") return metres < 1852 ? `${Math.round(metres)} m` : `${(metres / 1852).toFixed(2)} NM`;
+  return metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(2)} km`;
+}
+
+const routingUrl = (profile: RoadProfile) => (profile === "driving" ? settings.drivingUrl : settings.walkingUrl) || DEFAULT_ROUTING[profile];
+let roadsBusy = false;
+
+/** "Snap to roads" for a Path or Route: the drawn points become waypoints that follow the roads. */
+function roadsTool(kind: "actor" | "route", item: DraftActor | DraftRoute): HTMLElement | null {
+  const pts = "path" in item ? item.path.points : item.points;
+  if (pts.length < 2) return null;
+  if (kind === "actor" && parseCotType((item as DraftActor).type)?.dimension === "A") return null; // air Actors fly straight
+  if (kind === "actor" && ["S", "U"].includes(parseCotType((item as DraftActor).type)?.dimension ?? "")) return null;
+  const walking = kind === "actor" ? !!(item as DraftActor).team || /^a-.-G-U-C-I/.test((item as DraftActor).type) : (item as DraftRoute).method === "walking";
+  const profile = h("select", { dataset: { key: "road-profile" }, "aria-label": "Snap to roads for" },
+    h("option", { value: "driving", selected: !walking }, "Driving"),
+    h("option", { value: "walking", selected: walking }, "Walking"),
+  ) as HTMLSelectElement;
+  const usingPublic = !settings.drivingUrl || !settings.walkingUrl;
+  const button = h("button", {
+    class: "secondary",
+    dataset: { key: "snap-roads" },
+    disabled: roadsBusy,
+    onclick: async () => {
+      const chosen = profile.value as RoadProfile;
+      roadsBusy = true;
+      button.disabled = true;
+      button.textContent = "Snapping…";
+      try {
+        const out = await snapToRoads(pts.map((p) => ({ ...p })), routingUrl(chosen));
+        changeItem<DraftActor | DraftRoute>(kind, item.id, (x) => {
+          if ("path" in x) x.path.points = out as DraftPoint[];
+          else {
+            x.points = out;
+            delete x.fromPath; // it no longer matches the Path it was copied from
+          }
+          x.snapped = true;
+        });
+        toast(`Snapped: ${out.length} points follow the roads. Drag them to adjust; Undo puts it back.`);
+      } catch (e) {
+        toast(e instanceof RoadError ? e.message : `Couldn't snap to roads: ${(e as Error).message}`, true);
+      } finally {
+        roadsBusy = false;
+        renderEditor();
+      }
+    },
+  }, "Snap to roads") as HTMLButtonElement;
+  return h("div", { class: "roads" },
+    h("div", { class: "row" }, button, profile),
+    h("p", { class: "muted" },
+      item.snapped ? "Follows the roads. " : "Moves the points onto roads and adds the bends between them; needs the internet. ",
+      usingPublic ? "Uses the public OpenStreetMap routing service, for light use only: for real use, set your own in Settings." : ""),
+  );
+}
+
 function pointTools(count: number, clear: () => void): HTMLElement {
   return h("div", { class: "row" },
     h("button", { class: "secondary", "aria-pressed": String(tool === "draw"), onclick: () => setTool(tool === "draw" ? "select" : "draw") }, "Draw"),
@@ -1170,7 +1241,12 @@ function routeEditor(r: DraftRoute): Child[] {
               }),
             }, "Copy the Path again") : null)
         : null,
-      pointTools(r.points.length, () => changeItem<DraftRoute>("route", r.id, (x) => (x.points = []))),
+      pointTools(r.points.length, () => changeItem<DraftRoute>("route", r.id, (x) => {
+        x.points = [];
+        delete x.snapped;
+      })),
+      r.points.length > 1 ? h("p", { class: "muted", dataset: { key: "route-length" } }, `${formatDistance(lengthOf(r.points))} long.`) : null,
+      roadsTool("route", r),
       r.points.length
         ? h("table", { class: "points" },
             h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, "Checkpoint name"), h("th", {}, ""))),
@@ -1578,7 +1654,7 @@ function renderMap() {
         bubblingMouseEvents: false,
       }).addTo(pathsLayer);
       line.on("click", (e: L.LeafletMouseEvent) => {
-        if (tool === "tap" && selected) return appendPoint(latLon(e.latlng));
+        if (placeOnItem(latLon(e.latlng))) return;
         if (tool !== "select") return;
         if (!selected) return select({ kind: "actor", id: a.id });
         const t = pointTarget({ kind: "actor", id: a.id });
@@ -1606,7 +1682,10 @@ function renderMap() {
       keyboard: false,
       bubblingMouseEvents: false,
     });
-    m.on("click", () => tool === "select" && select({ kind: "actor", id: a.id }));
+    m.on("click", (e: L.LeafletMouseEvent) => {
+      if (tool === "select") select({ kind: "actor", id: a.id });
+      else placeOnItem(latLon(e.latlng));
+    });
     label(m, a.callsign);
     if (start) m.addTo(itemsLayer);
     actorMarkers.set(a.id, m);
@@ -1621,8 +1700,12 @@ function renderMap() {
       bubblingMouseEvents: false,
     }).addTo(itemsLayer);
     label(m, mk.callsign);
-    m.on("click", () => tool === "select" && select({ kind: "marker", id: mk.id }));
-    m.on("dragend", () => changeItem<DraftMarker>("marker", mk.id, (x) => Object.assign(x, latLon(m.getLatLng()))));
+    m.on("click", (e: L.LeafletMouseEvent) => {
+      if (tool === "select") select({ kind: "marker", id: mk.id });
+      else placeOnItem(latLon(e.latlng));
+    });
+    showSnapWhileDragging(m, { kind: "marker", id: mk.id });
+    m.on("dragend", () => changeItem<DraftMarker>("marker", mk.id, (x) => Object.assign(x, snapPoint(latLon(m.getLatLng()), { kind: "marker", id: mk.id }))));
     markerMarkers.set(mk.id, m);
   }
 
@@ -1650,8 +1733,20 @@ function timed(layer: L.Path, item: { at: number; until?: number }, opacity: num
 }
 
 /** Clicking a Route or Shape: select it, or add a point to it if it's already selected. */
+/**
+ * With a placing tool (Tap points, marker, Measure), a tap that lands on something on the
+ * map places a point there, as a tap on the map would. Returns whether it did.
+ */
+function placeOnItem(p: LatLon): boolean {
+  if (tool === "tap") appendPoint(p);
+  else if (tool === "marker") addMarkerAt(snapPoint(p));
+  else if (tool === "measure") addMeasurePoint(p);
+  else return false;
+  return true;
+}
+
 function onItemClick(kind: "route" | "shape", id: string, selected: boolean, e: L.LeafletMouseEvent) {
-  if (tool === "tap" && selected) return appendPoint(latLon(e.latlng));
+  if (placeOnItem(latLon(e.latlng))) return;
   if (tool !== "select") return;
   if (!selected) return select({ kind, id });
   const t = pointTarget({ kind, id });
@@ -1775,10 +1870,12 @@ function drawHandles(t: PointTarget) {
         line.setLatLngs([a, [a.lat, b.lng], b, [b.lat, a.lng], a]);
       } else line.setLatLngs(closed ? [...pts, pts[0]] : pts);
     });
-    handle.on("dragend", () => changePoints(t, (pts) => Object.assign(pts[i], latLon(handle.getLatLng()))));
+    showSnapWhileDragging(handle, { kind: t.kind, id: t.id, index: i });
+    handle.on("dragend", () => changePoints(t, (pts) => Object.assign(pts[i], snapPoint(latLon(handle.getLatLng()), { kind: t.kind, id: t.id, index: i }))));
     handle.on("contextmenu", () => deletePoint(t, i));
     handle.on("click", () => {
       if (Date.now() < ignoreMapClickUntil) return;
+      if (tool !== "select" && placeOnItem(latLon(handle.getLatLng()))) return;
       selectPoint(i);
       showTab("selected");
     });
@@ -1811,7 +1908,8 @@ function drawCircleHandles(t: PointTarget) {
     const e = edgeAt(latLon(middle.getLatLng()), ring.getRadius());
     edge.setLatLng([e.lat, e.lon]);
   });
-  middle.on("dragend", () => changePoints(t, (pts) => (pts[0] = latLon(middle.getLatLng()))));
+  showSnapWhileDragging(middle, { kind: "shape", id: t.id, index: 0 });
+  middle.on("dragend", () => changePoints(t, (pts) => (pts[0] = snapPoint(latLon(middle.getLatLng()), { kind: "shape", id: t.id, index: 0 }))));
   edge.on("drag", () => ring.setRadius(Math.max(1, map.distance(middle.getLatLng(), edge.getLatLng()))));
   edge.on("dragend", () => changeItem<DraftShape>("shape", t.id, (x) => (x.radius = Math.round(ring.getRadius()))));
 }
@@ -1826,9 +1924,10 @@ function deletePoint(t: { kind: PointTarget["kind"]; id: string }, i: number) {
   toast(`Point ${i + 1} deleted. Undo brings it back.`);
 }
 
-function appendPoint(p: LatLon) {
+function appendPoint(tapped: LatLon) {
   const t = pointTarget();
   if (!t) return toast("Select an Actor, Route or Shape first.", true);
+  const p = snapPoint(tapped);
   if (t.shape === "circle") return changePoints(t, (pts) => pts.splice(0, pts.length, { ...p }));
   if (t.shape === "rectangle") return changePoints(t, (pts) => (pts.length >= 2 ? pts.splice(0, pts.length, { ...p }) : pts.push({ ...p })));
   const air = t.kind === "actor" && parseCotType(actorById(t.id)!.type)?.dimension === "A";
@@ -1851,12 +1950,131 @@ map.on("click", (e: L.LeafletMouseEvent) => {
   if (Date.now() < ignoreMapClickUntil) return;
   const p = latLon(e.latlng);
   if (tool === "tap") return appendPoint(p);
-  if (tool === "marker") return addMarkerAt(p);
+  if (tool === "marker") return addMarkerAt(snapPoint(p));
+  if (tool === "measure") return addMeasurePoint(p);
   if (tool === "anchor") {
     change((d) => (d.anchor = p));
     return setTool("select");
   }
   if (selection) select(null, { showEditor: false });
+});
+
+// ---- Snapping to existing points, and measuring ------------------------------------
+
+/** How near (in pixels) a point must be dropped to another to land exactly on it. */
+const SNAP_PIXELS = 15;
+const SNAP_KEY = "taktraining.builder.snap";
+let snapOn = localStorage.getItem(SNAP_KEY) !== "off";
+const snapButton = $("snap-toggle");
+function setSnap(on: boolean) {
+  snapOn = on;
+  snapButton.setAttribute("aria-pressed", String(on));
+  localStorage.setItem(SNAP_KEY, on ? "on" : "off");
+}
+setSnap(snapOn);
+snapButton.addEventListener("click", () => {
+  setSnap(!snapOn);
+  toast(snapOn ? "Points snap to nearby markers, waypoints and corners." : "Snapping off: points go exactly where you put them.");
+});
+
+/** What's being moved, so it doesn't snap to itself. */
+interface SnapSkip {
+  kind: string;
+  id: string;
+  /** Only this point of the item; without it, none of the item's points. */
+  index?: number;
+}
+
+/** Every point something could snap to: markers, waypoints, Route points, corners, circle centres, the Anchor. */
+function snapTargets(skip?: SnapSkip): LatLon[] {
+  const out: LatLon[] = [];
+  const add = (kind: string, id: string, pts: LatLon[]) =>
+    pts.forEach((p, i) => {
+      if (skip && skip.kind === kind && skip.id === id && (skip.index === undefined || skip.index === i)) return;
+      out.push(p);
+    });
+  for (const m of draft.markers) add("marker", m.id, [m]);
+  for (const a of draft.actors) add("actor", a.id, a.path.points);
+  for (const r of draft.routes) add("route", r.id, r.points);
+  for (const sh of draft.shapes) {
+    if (sh.kind === "rectangle" && sh.points.length === 2) {
+      if (!(skip?.kind === "shape" && skip.id === sh.id)) out.push(...rectangleCorners(sh.points[0], sh.points[1]));
+    } else add("shape", sh.id, sh.points);
+  }
+  if (draft.anchor) out.push(draft.anchor);
+  return out;
+}
+
+/** The point to use for `p`: an existing point within a fingertip of it, when snapping is on. */
+function snapPoint(p: LatLon, skip?: SnapSkip): LatLon {
+  const near = nearestSnap(p, skip);
+  return near ? { lat: near.lat, lon: near.lon } : p;
+}
+
+function nearestSnap(p: LatLon, skip?: SnapSkip): LatLon | undefined {
+  if (!snapOn) return undefined;
+  const at = map.latLngToContainerPoint([p.lat, p.lon]);
+  let best: LatLon | undefined;
+  let bestPixels = SNAP_PIXELS;
+  for (const q of snapTargets(skip)) {
+    const d = at.distanceTo(map.latLngToContainerPoint([q.lat, q.lon]));
+    if (d < bestPixels) {
+      best = q;
+      bestPixels = d;
+    }
+  }
+  return best;
+}
+
+const snapRing = L.circleMarker([0, 0], { radius: 11, color: "#ffd60a", weight: 2, fill: false, interactive: false });
+/** A ring round the point a dragged handle will snap to. */
+function showSnapWhileDragging(m: L.Marker, skip: SnapSkip) {
+  m.on("drag", () => {
+    const near = nearestSnap(latLon(m.getLatLng()), skip);
+    if (near) snapRing.setLatLng([near.lat, near.lon]).addTo(map);
+    else snapRing.remove();
+  });
+  m.on("dragend", () => snapRing.remove());
+}
+
+let measurePoints: LatLon[] = [];
+const measureLayer = L.layerGroup().addTo(map);
+
+function addMeasurePoint(p: LatLon) {
+  measurePoints.push(snapPoint(p));
+  renderMeasure();
+}
+
+function renderMeasure() {
+  measureLayer.clearLayers();
+  if (measurePoints.length) {
+    const style = { color: "#ffd60a", weight: 3, interactive: false };
+    L.polyline(measurePoints.map((p) => [p.lat, p.lon] as L.LatLngTuple), { ...style, dashArray: "8 6" }).addTo(measureLayer);
+    let total = 0;
+    measurePoints.forEach((p, i) => {
+      L.circleMarker([p.lat, p.lon], { ...style, radius: 4, fillOpacity: 1 }).addTo(measureLayer);
+      if (!i) return;
+      total += distance(measurePoints[i - 1], p);
+      L.marker([p.lat, p.lon], { icon: L.divIcon({ className: "measure-label", html: formatDistance(total), iconSize: undefined, iconAnchor: [-8, 10] }), interactive: false, keyboard: false }).addTo(measureLayer);
+    });
+  }
+  renderHint();
+}
+
+/** What the ruler shows: the last leg's length and bearing, and the total. */
+function measureText(): string {
+  const n = measurePoints.length;
+  if (!n) return "Tap the map to measure from there. Right-click or long-press undoes the last point; choose Measure again to finish.";
+  if (n === 1) return "Tap where to measure to.";
+  const [a, b] = measurePoints.slice(-2);
+  const leg = `${formatDistance(distance(a, b))} at ${String(Math.round(bearing(a, b)) % 360).padStart(3, "0")}° true`;
+  return n === 2 ? leg : `Last leg ${leg}. Total ${formatDistance(lengthOf(measurePoints))}.`;
+}
+
+map.on("contextmenu", () => {
+  if (tool !== "measure" || !measurePoints.length) return;
+  measurePoints.pop();
+  renderMeasure();
 });
 
 /** The last few Chat Messages before the playhead, over the map. */
@@ -1924,10 +2142,14 @@ function setTool(t: Tool) {
     toast(`This Actor follows ${actorById(follower.actor)?.callsign ?? "another"}'s Path. Change "Moves" to give it its own.`, true);
     t = "select";
   }
+  if (t !== "measure" && measurePoints.length) {
+    measurePoints = [];
+    renderMeasure();
+  }
   tool = t;
-  for (const b of document.querySelectorAll<HTMLButtonElement>(".map-tools button")) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
+  for (const b of document.querySelectorAll<HTMLButtonElement>(".map-tools button[data-tool]")) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
   $("draw-overlay").hidden = t !== "draw";
-  map.getContainer().style.cursor = t === "tap" || t === "marker" || t === "anchor" ? "crosshair" : "";
+  map.getContainer().style.cursor = t === "tap" || t === "marker" || t === "anchor" || t === "measure" ? "crosshair" : "";
   renderEditor();
   renderHint();
   for (const m of markerMarkers.values()) {
@@ -1936,7 +2158,9 @@ function setTool(t: Tool) {
   }
 }
 
-for (const b of document.querySelectorAll<HTMLButtonElement>(".map-tools button")) b.addEventListener("click", () => setTool(b.dataset.tool as Tool));
+for (const b of document.querySelectorAll<HTMLButtonElement>(".map-tools button[data-tool]")) {
+  b.addEventListener("click", () => setTool(tool === b.dataset.tool && tool !== "select" ? "select" : (b.dataset.tool as Tool)));
+}
 
 function renderHint() {
   const t = pointTarget();
@@ -1957,6 +2181,7 @@ function renderHint() {
       : t?.shape === "rectangle" ? "Tap two opposite corners."
       : `Tap the map to add points to the end of ${name}.`,
     marker: "Tap the map to place the marker.",
+    measure: measureText(),
     anchor: "Tap the map to place the Anchor.",
   };
   let text = hints[tool];
@@ -2100,10 +2325,18 @@ function applyStroke(raw: LatLon[]) {
   const from = near(drawn[0]);
   const to = near(drawn.at(-1)!);
   const what = t.kind === "actor" ? "waypoints" : "points";
+  // Free ends land on a nearby marker, waypoint or corner.
+  const own = { kind: t.kind, id: t.id };
+  const snapStart = () => (drawn[0] = { ...drawn[0], ...snapPoint(drawn[0], own) });
+  const snapEnd = () => (drawn[drawn.length - 1] = { ...drawn.at(-1)!, ...snapPoint(drawn.at(-1)!, own) });
+  let fresh = false;
 
   let next: DraftPoint[];
   let message: string;
   if (!pts.length) {
+    snapStart();
+    snapEnd();
+    fresh = true;
     if (t.kind === "actor" && parseCotType(actorById(t.id)!.type)?.dimension === "A") drawn[0].alt = 305; // 1,000 ft
     next = drawn;
     message = t.kind === "actor"
@@ -2116,17 +2349,25 @@ function applyStroke(raw: LatLon[]) {
     next = [...pts.slice(0, lo + 1), ...middle, ...pts.slice(hi)];
     message = `Redrew ${t.name} between ${what} ${lo + 1} and ${hi + 1}.`;
   } else if (from === pts.length - 1) {
+    snapEnd();
     next = [...pts, ...drawn.slice(1)];
     message = `Extended ${t.name}.`;
   } else if (to === 0) {
+    snapStart();
     next = [...drawn.slice(0, -1), ...pts];
     message = `Extended the start of ${t.name}.`;
   } else {
     if (!confirm(`Replace all of ${t.name} with this one?\n\nTo redraw only part of it, start on one point and end on another.`)) return;
+    snapStart();
+    snapEnd();
+    fresh = true;
     next = drawn;
     message = `Replaced ${t.name}.`;
   }
-  changePoints(t, (list) => list.splice(0, list.length, ...next));
+  changePoints(t, (list, item) => {
+    list.splice(0, list.length, ...next);
+    if (fresh && "snapped" in item) delete item.snapped;
+  });
   finishStroke(message);
 }
 
@@ -2501,10 +2742,98 @@ $("sample-draft").addEventListener("click", () => {
   loadDraft(d);
 });
 
+// ---- Importing KML and GPX -------------------------------------------------------
+
+let pendingImport: { name: string; data: Imported } | null = null;
+let importActorType = "a-f-G-U-C";
+
+$("import-geo").addEventListener("click", () => $<HTMLInputElement>("import-geo-file").click());
+$("import-geo-file").addEventListener("change", async (e) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  try {
+    const data = readGeoFile(file.name, new Uint8Array(await file.arrayBuffer()));
+    const { lines, polygons, points } = data;
+    if (!lines.length && !polygons.length && !points.length) return toast(`${file.name} has no lines, areas or points the Builder can use.`, true);
+    pendingImport = { name: file.name, data };
+    openImportDialog();
+  } catch (err) {
+    toast(err instanceof ImportError ? err.message : `Couldn't read ${file.name}: ${(err as Error).message}`, true);
+  }
+});
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+function openImportDialog() {
+  if (!pendingImport) return;
+  const { lines, polygons, points } = pendingImport.data;
+  $("import-title").textContent = `Import ${pendingImport.name}`;
+  const timed = lines.filter((l) => l.points.every((p) => p.time !== undefined)).length;
+  $("import-summary").textContent = [
+    lines.length ? plural(lines.length, "line") + (timed ? ` (${timed} recorded with times)` : "") : "",
+    polygons.length ? plural(polygons.length, "area") : "",
+    points.length ? plural(points.length, "point") : "",
+  ].filter(Boolean).join(", ") + `. They appear at ${fmt(playhead)}, the playhead.`;
+  $("import-lines-row").hidden = !lines.length;
+  $("import-polygons-row").hidden = !polygons.length;
+  $("import-points-row").hidden = !points.length;
+  // Recorded tracks most likely show something moving.
+  $<HTMLSelectElement>("import-lines").value = timed ? "actors" : "routes";
+  const unit = unitFor(importActorType);
+  $("import-speed-row").firstChild!.textContent = `Speed where the file has no times (${unit})`;
+  $<HTMLInputElement>("import-speed").value = String(Number(toUnit(defaultsFor(parseCotType(importActorType)?.dimension).speed, unit).toFixed(1)));
+  $("import-speed-row").hidden = timed === lines.length;
+  renderImportSymbol();
+  $<HTMLDialogElement>("import-dialog").showModal();
+}
+
+function renderImportSymbol() {
+  $("import-symbol").replaceChildren(iconImage(importActorType, 30), h("span", {}, describeType(importActorType)));
+  $("import-actor-fields").hidden = $<HTMLSelectElement>("import-lines").value !== "actors" || $("import-lines-row").hidden;
+}
+$("import-lines").addEventListener("change", renderImportSymbol);
+$("import-symbol").addEventListener("click", () =>
+  openSymbolPicker({ title: "Symbol for the imported Actors", current: importActorType }, (type) => {
+    importActorType = type;
+    renderImportSymbol();
+  }),
+);
+
+$("import-go").addEventListener("click", () => {
+  if (!pendingImport) return;
+  const unit = unitFor(importActorType);
+  const speed = fromUnit(Number($<HTMLInputElement>("import-speed").value) || toUnit(defaultsFor(parseCotType(importActorType)?.dimension).speed, unit), unit);
+  const data = pendingImport.data;
+  let added: string[] = [];
+  change((d) => {
+    added = addImported(d, data, {
+      lines: $<HTMLSelectElement>("import-lines").value as LinesAs,
+      polygons: $<HTMLSelectElement>("import-polygons").value as "shapes" | "skip",
+      points: $<HTMLSelectElement>("import-points").value as "markers" | "skip",
+      at: Math.round(playhead),
+      actorType: importActorType,
+      speed,
+    });
+    const side = sideOfAuthor().side;
+    if (side) for (const x of [...d.actors, ...d.markers, ...d.routes, ...d.shapes]) if (added.includes(x.id)) x.side = side;
+  });
+  pendingImport = null;
+  if (!added.length) return toast("Nothing was imported.");
+  fitDraft();
+  showTab("items");
+  toast(`Imported ${plural(added.length, "item")}. Undo takes them out again.`);
+});
+
 $("settings").addEventListener("click", () => {
   $<HTMLInputElement>("tile-url").value = settings.tileUrl === OSM_TILES ? "" : settings.tileUrl;
   $<HTMLInputElement>("tile-attribution").value = settings.tileAttribution;
   $<HTMLSelectElement>("unit").value = settings.unit;
+  $<HTMLInputElement>("driving-url").value = settings.drivingUrl;
+  $<HTMLInputElement>("walking-url").value = settings.walkingUrl;
+  $<HTMLInputElement>("driving-url").placeholder = DEFAULT_ROUTING.driving;
+  $<HTMLInputElement>("walking-url").placeholder = DEFAULT_ROUTING.walking;
   $<HTMLDialogElement>("settings-dialog").showModal();
 });
 $("save-settings").addEventListener("click", () => {
@@ -2513,10 +2842,19 @@ $("save-settings").addEventListener("click", () => {
     toast("A tile URL needs {z}, {x} and {y}, like https://tile.openstreetmap.org/{z}/{x}/{y}.png", true);
     return;
   }
+  const routing = (id: string) => $<HTMLInputElement>(id).value.trim().replace(/\/+$/, "");
+  for (const id of ["driving-url", "walking-url"]) {
+    if (routing(id) && !/^https?:\/\/\S+$/.test(routing(id))) {
+      toast("A routing service is a web address, like https://router.example.org/route/v1/driving", true);
+      return;
+    }
+  }
   settings = {
     tileUrl: url || OSM_TILES,
     tileAttribution: $<HTMLInputElement>("tile-attribution").value.trim() || (url ? "" : "© OpenStreetMap contributors"),
     unit: $<HTMLSelectElement>("unit").value as SpeedUnit | "auto",
+    drivingUrl: routing("driving-url"),
+    walkingUrl: routing("walking-url"),
   };
   saveSettings(settings);
   applyTiles();

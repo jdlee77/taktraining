@@ -83,6 +83,10 @@
             <button id="add-alert" class="secondary">Add alert</button>
             <button id="add-chat" class="secondary">Add Chat Message</button>
           </div>
+          <div class="row">
+            <button id="import-geo" class="secondary" title="Bring in lines, areas and points from Google Earth, ATAK or a GPS">Import KML/GPX</button>
+            <input id="import-geo-file" type="file" accept=".kml,.kmz,.gpx,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/gpx+xml" hidden>
+          </div>
           <label class="field">Show<select id="side-filter"></select></label>
           <ul id="items" class="items"></ul>
         </section>
@@ -103,6 +107,8 @@
         <button data-tool="select" class="secondary" title="Select and drag">Select</button>
         <button data-tool="draw" class="secondary" title="Draw the selected Path, Route or Shape with a finger, stylus or mouse. Two fingers pan and zoom.">Draw</button>
         <button data-tool="tap" class="secondary" title="Tap the map to add points to the selected Path, Route or Shape">Tap points</button>
+        <button data-tool="measure" class="secondary" title="Measure distances and bearings">Measure</button>
+        <button id="snap-toggle" class="secondary" aria-pressed="true" title="Snap points to nearby markers, waypoints and corners">Snap</button>
       </div>
       <div id="chat-feed" class="chat-feed" hidden aria-live="polite"></div>
       <p id="hint" class="hint" hidden></p>
@@ -171,9 +177,42 @@
         <option value="auto">Each Actor's usual unit (knots in the air and at sea)</option>
         <option value="km/h">km/h</option><option value="mph">mph</option><option value="kn">knots</option><option value="m/s">m/s</option>
       </select></label>
+      <h3>Snap to roads</h3>
+      <label class="field">Driving routing service<input id="driving-url" spellcheck="false"></label>
+      <label class="field">Walking routing service<input id="walking-url" spellcheck="false"></label>
+      <p class="muted">Any OSRM-compatible service, up to the profile (…/route/v1/driving). Leave empty for the public OpenStreetMap services, which allow light use only: for real use, host your own.</p>
       <div class="row end">
         <button value="cancel" class="secondary">Cancel</button>
         <button id="save-settings" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="import-dialog">
+    <form method="dialog" class="dialog-body">
+      <h2 id="import-title">Import</h2>
+      <p id="import-summary" class="muted"></p>
+      <label class="field" id="import-lines-row">Lines become<select id="import-lines">
+        <option value="routes">Routes</option>
+        <option value="actors">Actors moving along them</option>
+        <option value="shapes">Lines (Shapes)</option>
+        <option value="skip">Leave them out</option>
+      </select></label>
+      <div id="import-actor-fields">
+        <label class="field">Actors' symbol<button type="button" id="import-symbol" class="secondary symbol-button"></button></label>
+        <label class="field" id="import-speed-row">Speed where the file has no times<input id="import-speed" type="number" min="0.1" step="any"></label>
+      </div>
+      <label class="field" id="import-polygons-row">Areas become<select id="import-polygons">
+        <option value="shapes">Polygons (Shapes)</option>
+        <option value="skip">Leave them out</option>
+      </select></label>
+      <label class="field" id="import-points-row">Points become<select id="import-points">
+        <option value="markers">markers</option>
+        <option value="skip">Leave them out</option>
+      </select></label>
+      <div class="row end">
+        <button value="cancel" class="secondary">Cancel</button>
+        <button id="import-go" value="import">Import</button>
       </div>
     </form>
   </dialog>

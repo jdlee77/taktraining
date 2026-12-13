@@ -52,6 +52,8 @@ export interface DraftActor {
   path: { speed: number; end: PathEnd; points: DraftPoint[] };
   /** Move along another Actor's Path, `delay` seconds behind it. */
   follow?: { actor: string; delay: number };
+  /** The Path was snapped to roads (it doesn't fit roads elsewhere once relocated). */
+  snapped?: boolean;
 }
 
 export interface DraftMarker extends LatLon {
@@ -78,6 +80,8 @@ export interface DraftRoute {
   side?: string;
   /** The Actor whose Path this Route was copied from, to warn when they no longer match. */
   fromPath?: string;
+  /** Snapped to roads. */
+  snapped?: boolean;
 }
 
 export interface DraftShape {
@@ -208,6 +212,8 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
   if (Object.keys(members).length) builder.members = members;
   const routePaths = Object.fromEntries(d.routes.filter((r) => r.fromPath).map((r) => [r.id, r.fromPath]));
   if (Object.keys(routePaths).length) builder.routePaths = routePaths;
+  const snapped = [...d.actors, ...d.routes].filter((x) => x.snapped).map((x) => x.id);
+  if (snapped.length) builder.snapped = snapped;
 
   // Write the oldest format that holds everything, so older Presenter apps can still play it.
   const needs4 = d.routes.length + d.shapes.length + d.alerts.length + d.chats.length > 0;
@@ -317,8 +323,10 @@ export function toYaml(d: Draft): string {
  * Anchor if it has one, otherwise around `fallbackAnchor` (such as the map's centre).
  */
 export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
-  const b = (s.builder ?? {}) as { anchor?: LatLon; sides?: Side[]; members?: Record<string, string>; routePaths?: Record<string, string> };
+  const b = (s.builder ?? {}) as { anchor?: LatLon; sides?: Side[]; members?: Record<string, string>; routePaths?: Record<string, string>; snapped?: string[] };
   const routePaths = b.routePaths ?? {};
+  const snapped = new Set(Array.isArray(b.snapped) ? b.snapped : []);
+  const snappedField = (id: string) => (snapped.has(id) ? { snapped: true } : {});
   const anchor = s.placement === "relocatable" ? (isLatLon(b.anchor) ? b.anchor : fallbackAnchor) : isLatLon(b.anchor) ? b.anchor : null;
   const place = (p: Parameters<typeof resolve>[0]) => resolve(p, anchor ?? undefined);
   const members = b.members ?? {};
@@ -342,6 +350,7 @@ export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
       appear: a.follow ? 0 : a.appear,
       ...(sideOf(a.id) ? { side: sideOf(a.id) } : {}),
       ...(a.follow ? { follow: { ...a.follow } } : {}),
+      ...snappedField(a.id),
       path: {
         speed: a.path.speed,
         end: a.path.end,
@@ -389,6 +398,7 @@ export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
             ...(e.route.until !== undefined ? { until: e.route.until } : {}),
             ...(sideOf(e.route.id) ? { side: sideOf(e.route.id) } : {}),
             ...(typeof routePaths[e.route.id] === "string" ? { fromPath: routePaths[e.route.id] } : {}),
+            ...snappedField(e.route.id),
           }]
         : [],
     ),

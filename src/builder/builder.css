@@ -212,3 +212,12 @@ table.points td.arrive { white-space: nowrap; font-variant-numeric: tabular-nums
 .chat-dot { position: absolute; top: 4px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #ccc; border: 2px solid #222; cursor: grab; }
 input[type="color"] { min-height: 38px; padding: 2px; width: 100%; }
 .chat-dot.selected { background: var(--accent); }
+
+/* Slice 4: snapping to roads, importing, measuring */
+.measure-label { background: rgba(24, 32, 39, .9); color: #ffd60a; border: 1px solid #ffd60a; border-radius: 6px; padding: 1px 6px; font: 600 12px/1.4 system-ui, sans-serif; white-space: nowrap; width: auto !important; height: auto !important; }
+.roads { margin: 6px 0; }
+.roads .row { align-items: center; }
+.roads select { width: auto; }
+#snap-toggle[aria-pressed="false"] { opacity: .6; text-decoration: line-through; }
+#import-dialog .symbol-button { display: flex; align-items: center; gap: 8px; }
+.dialog-body h3 { margin: 14px 0 4px; font-size: 1rem; }
