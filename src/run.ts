@@ -109,6 +109,11 @@ export class Run {
     });
   }
 
+  /** How many items this Run currently has on TAK Clients. */
+  get itemCount(): number {
+    return this.created.size;
+  }
+
   /** True once every Actor has finished and every timeline event has fired. */
   get complete(): boolean {
     return (

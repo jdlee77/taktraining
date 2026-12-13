@@ -1,0 +1,130 @@
+/**
+ * The boundary between the console (in the WebView) and the Android app around it,
+ * which does what a browser can't: scan and act on enrollment QR codes, keep the
+ * platform's certificate, and talk to the TAK Server with it.
+ */
+import type { TakApi, TakApiResponse } from "../datasync.ts";
+
+export interface Enrollment {
+  host: string;
+  username: string;
+}
+
+export interface NativeBridge extends TakApi {
+  /** Scan a TAK Server enrollment QR code and obtain a certificate with it. */
+  scanAndEnroll(): Promise<Enrollment>;
+  /** The current enrollment, if any. */
+  enrollment(): Promise<Enrollment | null>;
+  forgetEnrollment(): Promise<void>;
+  /** Open the CoT connection (TLS, port 8089) with the enrolled certificate. */
+  connect(): Promise<void>;
+  disconnect(): Promise<void>;
+  send(cotXml: string): void;
+  /** Called if the CoT connection drops. */
+  onDisconnected(handler: (reason: string) => void): void;
+}
+
+/** What the Android app exposes as window.TakNative (see TakBridge.kt). */
+interface AndroidInterface {
+  call(id: string, method: string, argsJson: string): void;
+  send(cotXml: string): void;
+}
+
+declare global {
+  interface Window {
+    TakNative?: AndroidInterface;
+    __takNative?: {
+      settle(id: string, ok: boolean, resultJson: string): void;
+      event(name: string, dataJson: string): void;
+    };
+  }
+}
+
+class AndroidBridge implements NativeBridge {
+  private next = 0;
+  private readonly waiting = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  private disconnected: ((reason: string) => void) | undefined;
+
+  constructor(private readonly android: AndroidInterface) {
+    window.__takNative = {
+      settle: (id, ok, resultJson) => {
+        const w = this.waiting.get(id);
+        if (!w) return;
+        this.waiting.delete(id);
+        const result = JSON.parse(resultJson);
+        if (ok) w.resolve(result);
+        else w.reject(new Error(String(result)));
+      },
+      event: (name, dataJson) => {
+        if (name === "disconnected") this.disconnected?.(String(JSON.parse(dataJson)));
+      },
+    };
+  }
+
+  private call<T>(method: string, args: unknown[] = []): Promise<T> {
+    const id = String(++this.next);
+    return new Promise<T>((resolve, reject) => {
+      this.waiting.set(id, { resolve: resolve as (v: unknown) => void, reject });
+      this.android.call(id, method, JSON.stringify(args));
+    });
+  }
+
+  scanAndEnroll = () => this.call<Enrollment>("scanAndEnroll");
+  enrollment = () => this.call<Enrollment | null>("enrollment");
+  forgetEnrollment = () => this.call<void>("forgetEnrollment");
+  connect = () => this.call<void>("connect");
+  disconnect = () => this.call<void>("disconnect");
+  send = (cotXml: string) => this.android.send(cotXml);
+  onDisconnected = (handler: (reason: string) => void) => void (this.disconnected = handler);
+  request = (method: string, path: string, jsonBody?: unknown) =>
+    this.call<TakApiResponse>("request", [method, path, jsonBody === undefined ? null : JSON.stringify(jsonBody)]);
+}
+
+/**
+ * Stands in for the Android app in a desktop browser, so the console can be developed
+ * and tested without a tablet. Pretends to be enrolled with a server that has an
+ * in-memory Data Sync API.
+ */
+export class MockBridge implements NativeBridge {
+  sent: string[] = [];
+  dataSyncs = new Map<string, Set<string>>();
+  private enrolled: Enrollment | null = null;
+
+  async scanAndEnroll() {
+    this.enrolled = { host: "takserver.example", username: "presenter" };
+    return this.enrolled;
+  }
+  async enrollment() {
+    return this.enrolled;
+  }
+  async forgetEnrollment() {
+    this.enrolled = null;
+  }
+  async connect() {
+    if (!this.enrolled) throw new Error("not enrolled");
+  }
+  async disconnect() {}
+  send(cotXml: string) {
+    this.sent.push(cotXml);
+  }
+  onDisconnected() {}
+  async request(method: string, path: string, jsonBody?: unknown): Promise<TakApiResponse> {
+    const url = new URL(path, "https://mock");
+    const [, name, contents] = /^\/Marti\/api\/missions\/([^/]+)(\/contents)?$/.exec(url.pathname) ?? [];
+    const key = decodeURIComponent(name ?? "");
+    const ds = this.dataSyncs.get(key);
+    if (!contents && method === "GET") return { status: ds ? 200 : 404, body: "" };
+    if (!contents && method === "PUT") return this.dataSyncs.set(key, new Set()), { status: 201, body: "" };
+    if (!ds) return { status: 404, body: "" };
+    if (method === "PUT") (jsonBody as { uids: string[] }).uids.forEach((u) => ds.add(u));
+    if (method === "DELETE") ds.delete(url.searchParams.get("uid")!);
+    return { status: 200, body: "" };
+  }
+}
+
+export function nativeBridge(): NativeBridge {
+  if (window.TakNative) return new AndroidBridge(window.TakNative);
+  const mock = new MockBridge();
+  (window as unknown as { __takMock: MockBridge }).__takMock = mock; // for browser tests
+  return mock;
+}

@@ -1,0 +1,384 @@
+import L from "leaflet";
+import { DataSync, dataSyncNameFor } from "../datasync.ts";
+import { actorStateAt, resolve } from "../geo.ts";
+import { RunPlayer } from "../run.ts";
+import type { LatLon, Scenario } from "../scenario.ts";
+import { nativeBridge, type Enrollment } from "./bridge.ts";
+import { importZip, listScenarios, removeImported, type LibraryEntry } from "./library.ts";
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const bridge = nativeBridge();
+
+const state = {
+  enrollment: null as Enrollment | null,
+  library: [] as LibraryEntry[],
+  selected: localStorage.getItem("taktraining.selected") ?? "convoy-demo",
+  anchor: loadAnchor(),
+  player: undefined as RunPlayer | undefined,
+  sent: 0,
+  busy: false,
+};
+
+// ---- Log ----------------------------------------------------------------
+
+function log(message: string, error = false) {
+  const li = document.createElement("li");
+  if (error) li.className = "error";
+  const time = document.createElement("time");
+  time.textContent = new Date().toLocaleTimeString([], { hour12: false });
+  li.append(time, message);
+  $("log").prepend(li);
+}
+
+// ---- Map ----------------------------------------------------------------
+
+const map = L.map("map", { zoomControl: true, attributionControl: true }).setView([39.5, -98.35], 4);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19,
+  attribution: "© OpenStreetMap contributors",
+}).addTo(map);
+const preview = L.layerGroup().addTo(map);
+const live = L.layerGroup().addTo(map);
+
+map.on("click", (e: L.LeafletMouseEvent) => {
+  if (state.player || currentScenario()?.placement !== "relocatable") return;
+  setAnchor({ lat: e.latlng.lat, lon: e.latlng.lng });
+});
+
+const AFFILIATION_COLOURS: Record<string, string> = { f: "#4fa3e0", h: "#e0574f", n: "#5fd17a", u: "#e8d15a" };
+const colourFor = (cotType: string) => AFFILIATION_COLOURS[cotType.split("-")[1]] ?? "#c8c8c8";
+
+/** Draw what the Scenario will put on TAK Clients, around the Anchor. */
+function drawPreview(fit: boolean) {
+  preview.clearLayers();
+  const s = currentScenario();
+  if (!s) return;
+  const anchor = s.placement === "relocatable" ? (state.anchor ?? undefined) : undefined;
+  if (s.placement === "relocatable" && !anchor) return;
+
+  const bounds: L.LatLngExpression[] = [];
+  const ll = (p: LatLon): L.LatLngTuple => [p.lat, p.lon];
+  if (anchor) {
+    L.circleMarker(ll(anchor), { radius: 5, color: "#fff", weight: 2, fillOpacity: 0 })
+      .bindTooltip("Anchor")
+      .addTo(preview);
+  }
+  for (const actor of s.actors) {
+    const route = actor.route.waypoints.map((w) => ll(resolve(w, anchor)));
+    bounds.push(...route);
+    L.polyline(route, { color: colourFor(actor.type), weight: 2, dashArray: "6 6", opacity: 0.8 })
+      .bindTooltip(`${actor.callsign} route`)
+      .addTo(preview);
+  }
+  for (const { at, marker } of s.timeline) {
+    const p = ll(resolve(marker.position, anchor));
+    bounds.push(p);
+    L.circleMarker(p, { radius: 6, color: "#e8d15a", weight: 2, fillOpacity: 0.15 })
+      .bindTooltip(`${marker.callsign} (at ${formatTime(at)})`)
+      .addTo(preview);
+  }
+  if (fit && bounds.length) map.fitBounds(L.latLngBounds(bounds), { padding: [40, 40], maxZoom: 17 });
+}
+
+/** Mirror what TAK Clients currently show. */
+function drawLive(elapsed: number) {
+  live.clearLayers();
+  const player = state.player;
+  if (!player) return;
+  const s = player.run.scenario;
+  const anchor = s.placement === "relocatable" ? state.anchor! : undefined;
+  for (const { at, marker } of s.timeline) {
+    if (at > elapsed) continue;
+    const p = resolve(marker.position, anchor);
+    L.circleMarker([p.lat, p.lon], { radius: 7, color: "#e8d15a", weight: 2, fillColor: "#e8d15a", fillOpacity: 0.9 })
+      .bindTooltip(marker.callsign, { permanent: true, direction: "right", offset: [8, 0] })
+      .addTo(live);
+  }
+  for (const actor of s.actors) {
+    const st = actorStateAt(actor, elapsed, anchor);
+    if (st.finished && actor.end === "disappear") continue;
+    L.circleMarker([st.position.lat, st.position.lon], {
+      radius: 8,
+      color: "#fff",
+      weight: 2,
+      fillColor: colourFor(actor.type),
+      fillOpacity: 1,
+    })
+      .bindTooltip(actor.callsign, { permanent: true, direction: "right", offset: [8, 0] })
+      .addTo(live);
+  }
+}
+
+// ---- Scenarios ----------------------------------------------------------
+
+function currentScenario(): Scenario | undefined {
+  return state.library.find((e) => e.key === state.selected)?.scenario;
+}
+
+function renderLibrary() {
+  state.library = listScenarios();
+  if (!state.library.some((e) => e.key === state.selected)) state.selected = state.library[0]?.key ?? "";
+  const list = $("scenarios");
+  list.replaceChildren(
+    ...state.library.map((entry) => {
+      const li = document.createElement("li");
+      const label = document.createElement("label");
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "scenario";
+      radio.value = entry.key;
+      radio.checked = entry.key === state.selected;
+      radio.disabled = !!state.player;
+      radio.addEventListener("change", () => {
+        state.selected = entry.key;
+        localStorage.setItem("taktraining.selected", entry.key);
+        update();
+        drawPreview(true);
+      });
+      const text = document.createElement("span");
+      const s = entry.scenario;
+      text.innerHTML = `<strong></strong><small></small>`;
+      text.querySelector("strong")!.textContent = s.name;
+      text.querySelector("small")!.textContent =
+        `${s.actors.length} Actor${s.actors.length === 1 ? "" : "s"}, ${s.timeline.length} timeline event${s.timeline.length === 1 ? "" : "s"}, ` +
+        (s.placement === "relocatable" ? "relocatable" : "fixed location") +
+        (entry.builtIn ? "" : " · imported");
+      label.append(radio, text);
+      if (!entry.builtIn) {
+        const remove = document.createElement("button");
+        remove.className = "remove";
+        remove.textContent = "Remove";
+        remove.disabled = !!state.player;
+        remove.addEventListener("click", (e) => {
+          e.preventDefault();
+          if (!confirm(`Remove "${s.name}" from this tablet?`)) return;
+          removeImported(entry.key);
+          renderLibrary();
+          update();
+          drawPreview(true);
+        });
+        label.append(remove);
+      }
+      li.append(label);
+      return li;
+    }),
+  );
+}
+
+$<HTMLInputElement>("import").addEventListener("change", async (e) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  try {
+    const entry = importZip(file.name, new Uint8Array(await file.arrayBuffer()));
+    state.selected = entry.key;
+    renderLibrary();
+    update();
+    drawPreview(true);
+    log(`Imported "${entry.scenario.name}".`);
+  } catch (err) {
+    log(`Couldn't import ${file.name}: ${(err as Error).message}`, true);
+  }
+});
+
+// ---- Anchor -------------------------------------------------------------
+
+function loadAnchor(): LatLon | null {
+  try {
+    return JSON.parse(localStorage.getItem("taktraining.anchor") ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+function setAnchor(anchor: LatLon) {
+  state.anchor = anchor;
+  localStorage.setItem("taktraining.anchor", JSON.stringify(anchor));
+  $<HTMLInputElement>("lat").value = anchor.lat.toFixed(6);
+  $<HTMLInputElement>("lon").value = anchor.lon.toFixed(6);
+  update();
+  drawPreview(true);
+}
+
+function anchorFromInputs() {
+  const lat = Number($<HTMLInputElement>("lat").value);
+  const lon = Number($<HTMLInputElement>("lon").value);
+  const ok = $<HTMLInputElement>("lat").value !== "" && $<HTMLInputElement>("lon").value !== "" &&
+    Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+  if (ok) setAnchor({ lat, lon });
+}
+$("lat").addEventListener("change", anchorFromInputs);
+$("lon").addEventListener("change", anchorFromInputs);
+
+$("my-position").addEventListener("click", () => {
+  if (!navigator.geolocation) return log("This device can't report its position.", true);
+  log("Getting this tablet's position…");
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      setAnchor({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+      log(`Anchor set to this tablet's position (±${Math.round(pos.coords.accuracy)} m).`);
+    },
+    (err) => log(`Couldn't get this tablet's position: ${err.message}`, true),
+    { enableHighAccuracy: true, timeout: 20_000 },
+  );
+});
+
+// ---- TAK Server enrollment ----------------------------------------------
+
+$("enroll").addEventListener("click", () =>
+  busy(async () => {
+    try {
+      state.enrollment = await bridge.scanAndEnroll();
+      log(`Enrolled with ${state.enrollment.host} as ${state.enrollment.username}.`);
+    } catch (err) {
+      log(`Enrollment failed: ${(err as Error).message}`, true);
+    }
+  }),
+);
+
+$("forget").addEventListener("click", () =>
+  busy(async () => {
+    if (!confirm(`Forget ${state.enrollment?.host}? You'll need to scan an enrollment QR code again.`)) return;
+    await bridge.forgetEnrollment();
+    state.enrollment = null;
+    log("Forgot the TAK Server.");
+  }),
+);
+
+// ---- Run ----------------------------------------------------------------
+
+$("start").addEventListener("click", () =>
+  busy(async () => {
+    const scenario = currentScenario();
+    if (!scenario || !state.enrollment) return;
+    const dataSync = new DataSync(dataSyncNameFor(scenario), bridge, "taktraining-presenter");
+    try {
+      log(`Connecting to ${state.enrollment.host}…`);
+      await bridge.connect();
+      state.sent = 0;
+      const player = new RunPlayer(
+        scenario,
+        (xml) => {
+          state.sent++;
+          bridge.send(xml);
+        },
+        {
+          anchor: scenario.placement === "relocatable" ? state.anchor! : undefined,
+          dataSync,
+          onError: (e) => log(e.message, true),
+        },
+      );
+      await player.start();
+      state.player = player;
+      log(`Run ${player.run.id} of "${scenario.name}" started in Data Sync "${dataSync.name}".`);
+      renderLibrary();
+    } catch (err) {
+      log(`Couldn't start: ${(err as Error).message}`, true);
+      await bridge.disconnect().catch(() => {});
+    }
+  }),
+);
+
+$("reset").addEventListener("click", () =>
+  busy(async () => {
+    const player = state.player;
+    if (!player) return;
+    log("Resetting…");
+    await player.reset();
+    await bridge.disconnect().catch(() => {});
+    state.player = undefined;
+    live.clearLayers();
+    log(`Run ${player.run.id} reset: its items were removed from TAK Clients and the Data Sync.`);
+    renderLibrary();
+  }),
+);
+
+bridge.onDisconnected((reason) => {
+  if (!state.player) return;
+  log(`Lost the connection to the TAK Server (${reason}). The Run stopped; its items may still be on TAK Clients.`, true);
+  state.player.reset().catch(() => {});
+  state.player = undefined;
+  live.clearLayers();
+  renderLibrary();
+  update();
+});
+
+setInterval(() => {
+  if (!state.player) return;
+  const elapsed = state.player.elapsed;
+  $("elapsed").textContent = formatTime(elapsed);
+  $("items").textContent = String(state.player.run.itemCount);
+  $("sent").textContent = String(state.sent);
+  drawLive(elapsed);
+}, 1000);
+
+// ---- Screen state -------------------------------------------------------
+
+async function busy(work: () => Promise<void>) {
+  if (state.busy) return;
+  state.busy = true;
+  update();
+  try {
+    await work();
+  } finally {
+    state.busy = false;
+    update();
+  }
+}
+
+function update() {
+  const s = currentScenario();
+  const running = !!state.player;
+  const e = state.enrollment;
+
+  const pill = $("server-status");
+  pill.textContent = running ? "Run live" : e ? `Ready · ${e.host}` : "Not set up";
+  pill.className = `pill ${running ? "live" : e ? "ok" : ""}`;
+  $("server-detail").textContent = e
+    ? `Enrolled with ${e.host} as ${e.username}.`
+    : "Scan the enrollment QR code from your TAK Server to get this tablet a certificate.";
+  $("enroll").hidden = !!e;
+  $("forget").hidden = !e;
+  ($("forget") as HTMLButtonElement).disabled = running || state.busy;
+  ($("enroll") as HTMLButtonElement).disabled = state.busy;
+
+  const relocatable = s?.placement === "relocatable";
+  $("anchor-section").hidden = !relocatable;
+  for (const id of ["lat", "lon", "my-position"]) ($(id) as HTMLInputElement).disabled = running;
+  ($("import").parentElement as HTMLElement).toggleAttribute("aria-disabled", running);
+  ($("import") as HTMLInputElement).disabled = running;
+
+  $("data-sync").textContent = s
+    ? `Participants subscribe to the Data Sync "${dataSyncNameFor(s)}" to see this Run.`
+    : "Choose a Scenario.";
+
+  const missing = !e ? "Set up the TAK Server first." : !s ? "Choose a Scenario." : relocatable && !state.anchor ? "Set the Anchor first." : "";
+  const start = $("start") as HTMLButtonElement;
+  start.disabled = running || state.busy || !!missing;
+  start.title = missing;
+  ($("reset") as HTMLButtonElement).disabled = !running || state.busy;
+  if (!running) for (const id of ["elapsed", "items", "sent"]) $(id).textContent = "–";
+}
+
+function formatTime(seconds: number) {
+  const t = Math.floor(seconds);
+  const h = Math.floor(t / 3600);
+  const m = String(Math.floor((t % 3600) / 60)).padStart(2, "0");
+  const sec = String(t % 60).padStart(2, "0");
+  return h ? `${h}:${m}:${sec}` : `${m}:${sec}`;
+}
+
+// ---- Start-up -----------------------------------------------------------
+
+(async () => {
+  renderLibrary();
+  if (state.anchor) {
+    $<HTMLInputElement>("lat").value = state.anchor.lat.toFixed(6);
+    $<HTMLInputElement>("lon").value = state.anchor.lon.toFixed(6);
+  }
+  state.enrollment = await bridge.enrollment().catch(() => null);
+  update();
+  drawPreview(true);
+  if (!window.TakNative) log("Running in a browser with a simulated TAK Server (no tablet app detected).");
+})();

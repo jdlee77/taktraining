@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TAK Training</title>
+  <link rel="stylesheet" href="leaflet.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>TAK Training</h1>
+    <span id="server-status" class="pill">Not set up</span>
+  </header>
+
+  <main>
+    <aside>
+      <section id="server-section">
+        <h2>TAK Server</h2>
+        <p id="server-detail" class="muted">Scan the enrollment QR code from your TAK Server to get this tablet a certificate.</p>
+        <div class="row">
+          <button id="enroll">Scan enrollment QR</button>
+          <button id="forget" class="secondary" hidden>Forget server</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Scenario</h2>
+        <ul id="scenarios" class="choices"></ul>
+        <label class="button secondary">
+          Import Scenario (.zip)
+          <input id="import" type="file" accept=".zip,application/zip" hidden>
+        </label>
+      </section>
+
+      <section id="anchor-section">
+        <h2>Anchor</h2>
+        <p class="muted">Where the Scenario is placed. Tap the map, use this tablet's position, or type coordinates.</p>
+        <div class="row">
+          <input id="lat" inputmode="decimal" placeholder="Latitude" aria-label="Latitude">
+          <input id="lon" inputmode="decimal" placeholder="Longitude" aria-label="Longitude">
+        </div>
+        <button id="my-position" class="secondary">Use my position</button>
+      </section>
+
+      <section>
+        <h2>Run</h2>
+        <p id="data-sync" class="muted"></p>
+        <div class="row">
+          <button id="start" class="go">Start</button>
+          <button id="reset" class="stop" disabled>Reset</button>
+        </div>
+        <dl class="stats">
+          <dt>Elapsed</dt><dd id="elapsed">–</dd>
+          <dt>On TAK Clients</dt><dd id="items">–</dd>
+          <dt>Messages sent</dt><dd id="sent">–</dd>
+        </dl>
+      </section>
+
+      <section>
+        <h2>Log</h2>
+        <ol id="log"></ol>
+      </section>
+    </aside>
+
+    <div id="map" aria-label="Map"></div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
