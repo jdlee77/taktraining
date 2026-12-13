@@ -64,6 +64,10 @@ _Avoid_: EUD, device (when the software is meant)
 The server that relays TAK data between TAK Clients. Normally an existing server that the platform connects to as a client; optionally an Embedded Server.
 _Avoid_: Backend, hub
 
+**Data Sync**:
+A named, subscribable collection of content on a TAK Server. Each Scenario has one; its Runs publish into it, so only Participants subscribed to it see the Run.
+_Avoid_: Mission (the TAK Server API's name; ambiguous with military missions), feed, channel
+
 **Embedded Server**:
 A minimal TAK Server built into the platform, for when no TAK Server is available.
 _Avoid_: Built-in server, mock server
