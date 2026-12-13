@@ -26,6 +26,11 @@ export interface NativeBridge extends TakApi {
   onDisconnected(handler: (reason: string) => void): void;
   /** Called with messages from the app for the Presenter, such as needing to enroll again. */
   onNotice(handler: (message: string) => void): void;
+  /**
+   * Save a file where the Presenter chooses (a WebView can't download). Resolves with the
+   * name it was saved as; rejects if they cancel.
+   */
+  saveFile(name: string, bytes: Uint8Array, mimeType: string): Promise<string>;
 }
 
 /** What the Android app exposes as window.TakNative (see TakBridge.kt). */
@@ -83,6 +88,7 @@ class AndroidBridge implements NativeBridge {
   send = (cotXml: string) => this.android.send(cotXml);
   onDisconnected = (handler: (reason: string) => void) => void (this.disconnected = handler);
   onNotice = (handler: (message: string) => void) => void (this.notice = handler);
+  saveFile = (name: string, bytes: Uint8Array, mimeType: string) => this.call<string>("saveFile", [name, toBase64(bytes), mimeType]);
   request = (method: string, path: string, jsonBody?: unknown, headers: Record<string, string> = {}) =>
     this.call<TakApiResponse>("request", [method, path, jsonBody === undefined ? null : JSON.stringify(jsonBody), headers]);
 }
@@ -116,6 +122,20 @@ export class MockBridge implements NativeBridge {
   }
   onDisconnected() {}
   onNotice() {}
+  saved: { name: string; size: number }[] = [];
+  async saveFile(name: string, bytes: Uint8Array, mimeType: string) {
+    // In a desktop browser, an ordinary download.
+    this.saved.push({ name, size: bytes.length });
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mimeType }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return name;
+  }
   async request(method: string, path: string, jsonBody?: unknown): Promise<TakApiResponse> {
     // Owner tokens aren't checked here; the Node tests cover that against a stricter fake.
     const url = new URL(path, "https://mock");
@@ -143,6 +163,12 @@ export class MockBridge implements NativeBridge {
     if (method === "DELETE") ds.delete(url.searchParams.get("uid")!);
     return { status: 200, body: "" };
   }
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
 }
 
 export function nativeBridge(): NativeBridge {

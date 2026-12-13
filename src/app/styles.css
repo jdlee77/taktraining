@@ -115,3 +115,10 @@ label.field { display: block; font-size: .85rem; color: var(--muted, #9aa7b4); m
 #data-sync.error { color: #ff9a8c; }
 input[readonly] { opacity: .75; }
 #data-sync-name { flex: 3; }
+
+/* The Build screen and Test Runs */
+header .pill { margin-left: auto; }
+button.secondary.header-button { margin-left: 10px; width: auto; min-height: 40px; }
+section.test { margin: 10px; border: 2px solid #e8a33a; border-radius: 10px; background: rgba(232, 163, 58, .08); }
+section.test h2 { color: #e8a33a; }
+section.test p { margin: 0 0 10px; }

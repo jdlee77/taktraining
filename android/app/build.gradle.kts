@@ -21,8 +21,8 @@ android {
         applicationId = "org.taktraining.presenter"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.2.0"
+        versionCode = 2
+        versionName = "0.3.0"
     }
 
     signingConfigs {

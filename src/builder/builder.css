@@ -165,7 +165,7 @@ footer#timeline { flex: 0 0 auto; height: 230px; display: flex; flex-direction: 
 .event-list li:hover { background: var(--raised); }
 .event-list time { color: var(--muted); font-variant-numeric: tabular-nums; flex: 0 0 70px; }
 
-.popover { position: absolute; right: 12px; top: 58px; z-index: 2000; width: min(440px, calc(100% - 24px)); max-height: 60vh; overflow-y: auto;
+.popover { position: absolute; right: 12px; top: calc(var(--header-height, 50px) + 8px); z-index: 2000; width: min(440px, calc(100% - 24px)); max-height: 60vh; overflow-y: auto;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
 #issues { list-style: none; margin: 0; padding: 0; }
 #issues li { padding: 8px; border-radius: 8px; margin-bottom: 4px; cursor: pointer; border-left: 4px solid var(--warn); background: var(--raised); font-size: .9rem; }
@@ -221,3 +221,5 @@ input[type="color"] { min-height: 38px; padding: 2px; width: 100%; }
 #snap-toggle[aria-pressed="false"] { opacity: .6; text-decoration: line-through; }
 #import-dialog .symbol-button { display: flex; align-items: center; gap: 8px; }
 .dialog-body h3 { margin: 14px 0 4px; font-size: 1rem; }
+/* Inside the Presenter app the app's name is already on screen. */
+body.in-app h1 .brand { display: none; }

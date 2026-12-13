@@ -36,6 +36,16 @@ The tablet needs to reach the TAK Server on ports **8446** (enrollment), **8089*
 
 To share a Scenario, zip its folder and use **Import Scenario (.zip)** in the app.
 
+### Building on the tablet
+
+**Build** (top right) opens the Scenario Builder inside the app, with no internet needed except for map tiles and snapping to roads. It's the same Builder as on the web (see below), with three more buttons:
+
+- **Add to library** puts the Scenario in the app's Scenario list, ready to run. Adding the same draft again updates it.
+- **Test Run** plays the draft onto real TAK Clients through this tablet's TAK Server connection, without adding it to the library. It uses its own Data Sync (the Scenario's name with `Test` on the end), so a test doesn't touch the Data Sync Participants use for the finished Scenario. Set the Anchor and tap **Start** as usual; when you're done, tap **Reset**, then **Back to the Builder** to keep working.
+- **Save zip** saves the Scenario where you choose, to share it with another tablet.
+
+**← Presenter** goes back to the console. While a Run is live, the app's back button and Back to the Builder are blocked: leaving would stop the Run with its items still on TAK Clients. Errors in Issues stop a Test Run, Add to library and Save zip, as they stop Export on the web.
+
 ## The command line
 
 Requires Node 20+.
@@ -89,7 +99,7 @@ To host it, run `npm run build:pages` and publish `dist/pages/index.html` on any
 
 Undo and redo with ↶ ↷ (or Ctrl+Z, Ctrl+Shift+Z). Space plays and pauses the preview. Under ⚙ you can use another map, such as satellite imagery, with any `{z}/{x}/{y}` tile URL.
 
-Not in the Builder yet: KML export; the Build screen on the tablet and Test Run.
+Not in the Builder yet: KML export. On the tablet, the Builder is the app's **Build** screen, which can also add Scenarios to the library and Test Run them (see above).
 
 ## Writing a Scenario by hand
 
@@ -127,10 +137,10 @@ npm run build:apk              # → android/app/build/outputs/apk/release/app-r
 
 Replace the development key with your organisation's before distributing the app. Tablets won't update an app signed with a different key.
 
-The app is a WebView around the console in `src/app` (the same engine as the command line). The native code in `android/` handles QR enrollment, keeps the certificate in Android's keystore, and makes the TLS connections. See [ADR-0002](docs/adr/0002-presenter-app-is-standalone-android.md).
+The app is a WebView around the console in `src/app` (the same engine as the command line) and the Builder in `src/builder`, its Build screen (built with `__IN_APP__` set, which shows Add to library and Test Run). The native code in `android/` handles QR enrollment, keeps the certificate in Android's keystore, and makes the TLS connections. See [ADR-0002](docs/adr/0002-presenter-app-is-standalone-android.md).
 
 ## Not built yet
 
-The rest of the Scenario Builder (see above); saved Anchor locations; onboarding for Participants; the Embedded Server; and recording Scenarios.
+KML export from the Builder; saved Anchor locations; onboarding for Participants; the Embedded Server; and recording Scenarios.
 
-**Not yet checked on a real TAK Server or tablet.** In particular, check that Chat Messages sent into a Data Sync show up in ATAK's All Chat Rooms, and that Routes and Shapes draw as expected. The engine, console and Data Sync calls are tested against stand-in servers. The Android native code (enrollment, keystore, TLS) compiles, but hasn't run on a device yet.
+**Not yet checked on a real TAK Server or tablet.** In particular, check that Chat Messages sent into a Data Sync show up in ATAK's All Chat Rooms, and that Routes and Shapes draw as expected. The engine, console and Data Sync calls are tested against stand-in servers. The Android native code (enrollment, keystore, TLS, saving files, the back button) compiles, but hasn't run on a device yet.

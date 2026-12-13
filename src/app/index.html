@@ -11,6 +11,7 @@
   <header>
     <h1>TAK Training</h1>
     <span id="server-status" class="pill">Not set up</span>
+    <button id="build" class="secondary header-button" title="Build or change Scenarios on this tablet">Build</button>
   </header>
 
   <main>
@@ -24,7 +25,13 @@
         </div>
       </section>
 
-      <section>
+      <section id="test-section" class="test" hidden>
+        <h2>Test Run</h2>
+        <p id="test-detail"></p>
+        <button id="back-to-builder" class="secondary">← Back to the Builder</button>
+      </section>
+
+      <section id="scenario-section">
         <h2>Scenario</h2>
         <ul id="scenarios" class="choices"></ul>
         <label class="button secondary">

@@ -7,15 +7,19 @@ import { RunPlayer, type Speed } from "../run.ts";
 import type { LatLon, Scenario } from "../scenario.ts";
 import { nativeBridge, type Enrollment } from "./bridge.ts";
 import { importZip, listScenarios, removeImported, type LibraryEntry } from "./library.ts";
+import { pendingTestRun, testDataSyncSuffix } from "./test-run.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const bridge = nativeBridge();
+
+/** A Test Run: a draft handed over by the Builder, played instead of a library Scenario. */
+const testRun = new URLSearchParams(location.search).has("test") ? pendingTestRun() : undefined;
 
 const state = {
   enrollment: null as Enrollment | null,
   library: [] as LibraryEntry[],
   selected: localStorage.getItem("taktraining.selected") ?? "convoy-demo",
-  anchor: loadAnchor(),
+  anchor: testRun?.scenario.placement === "relocatable" && testRun.designAnchor ? testRun.designAnchor : loadAnchor(),
   player: undefined as RunPlayer | undefined,
   sent: 0,
   busy: false,
@@ -152,6 +156,7 @@ function drawShape(sh: ShownShape, layer: L.LayerGroup, opacity: number): L.Path
 // ---- Scenarios ----------------------------------------------------------
 
 function currentScenario(): Scenario | undefined {
+  if (testRun) return testRun.scenario;
   return state.library.find((e) => e.key === state.selected)?.scenario;
 }
 
@@ -234,7 +239,8 @@ function loadAnchor(): LatLon | null {
 
 function setAnchor(anchor: LatLon) {
   state.anchor = anchor;
-  localStorage.setItem("taktraining.anchor", JSON.stringify(anchor));
+  // A Test Run's Anchor is for that test only.
+  if (!testRun) localStorage.setItem("taktraining.anchor", JSON.stringify(anchor));
   $<HTMLInputElement>("lat").value = anchor.lat.toFixed(6);
   $<HTMLInputElement>("lon").value = anchor.lon.toFixed(6);
   update();
@@ -311,7 +317,7 @@ $("start").addEventListener("click", () =>
       );
       await player.start();
       state.player = player;
-      log(`Run ${player.run.id} of "${scenario.name}" started in Data Sync "${dataSync.name}".`);
+      log(`${testRun ? "Test Run" : "Run"} ${player.run.id} of "${scenario.name}" started in Data Sync "${dataSync.name}".`);
       renderLibrary();
     } catch (err) {
       log(`Couldn't start: ${(err as Error).message}`, true);
@@ -454,15 +460,19 @@ function storedNames(host: string): Record<string, string> {
   }
 }
 
+/** A Test Run uses its own Data Sync, named apart from the finished Scenario's. */
+const nameKeyOf = (scenario: Scenario) => (testRun ? `test:${scenario.name}` : scenario.name);
+const defaultNameOf = (scenario: Scenario) => dataSyncNameFor(scenario) + (testRun ? testDataSyncSuffix : "");
+
 function dataSyncNameOf(scenario: Scenario, host = state.enrollment?.host ?? ""): string {
-  return storedNames(host)[scenario.name] ?? dataSyncNameFor(scenario);
+  return storedNames(host)[nameKeyOf(scenario)] ?? defaultNameOf(scenario);
 }
 
 function setDataSyncName(scenario: Scenario, name: string) {
   const host = state.enrollment?.host ?? "";
   const names = storedNames(host);
-  if (name === dataSyncNameFor(scenario)) delete names[scenario.name];
-  else names[scenario.name] = name;
+  if (name === defaultNameOf(scenario)) delete names[nameKeyOf(scenario)];
+  else names[nameKeyOf(scenario)] = name;
   localStorage.setItem(namesKey(host), JSON.stringify(names));
 }
 
@@ -482,7 +492,7 @@ nameInput.addEventListener("input", () => {
 $("data-sync-default").addEventListener("click", () => {
   const scenario = currentScenario();
   if (!scenario || dataSyncNameLocked(scenario)) return;
-  setDataSyncName(scenario, dataSyncNameFor(scenario));
+  setDataSyncName(scenario, defaultNameOf(scenario));
   update();
 });
 
@@ -573,6 +583,35 @@ function tokensFor(host: string): DataSyncTokens {
   };
 }
 
+// ---- The Builder and Test Runs ------------------------------------------------
+
+$("build").addEventListener("click", () => {
+  if (!state.player) location.href = "builder.html";
+});
+
+$("back-to-builder").addEventListener("click", () => {
+  if (state.player) return;
+  if (document.referrer.endsWith("/builder.html") && history.length > 1) history.back();
+  else location.href = "builder.html";
+});
+
+/** The app's back button. A live Run would stop with its items left on TAK Clients. */
+(window as unknown as { onAppBack: () => boolean }).onAppBack = () => {
+  if (!state.player) return false;
+  log("Reset the Run before leaving this screen.", true);
+  return true;
+};
+
+if (testRun) {
+  const s = testRun.scenario;
+  $("test-detail").textContent =
+    `Playing the draft "${s.name}" onto real TAK Clients, in its own Data Sync. Participants subscribe to it to see the test. ` +
+    "Reset when you're done, then go back to the Builder to keep working on it.";
+  document.title = `Test Run: ${s.name} · TAK Training`;
+} else if (new URLSearchParams(location.search).has("test")) {
+  log("There's no draft waiting for a Test Run: start one from the Builder.", true);
+}
+
 // ---- Screen state -------------------------------------------------------
 
 async function busy(work: () => Promise<void>) {
@@ -603,6 +642,15 @@ function update() {
   ($("forget") as HTMLButtonElement).disabled = running || state.busy;
   ($("enroll") as HTMLButtonElement).disabled = state.busy;
 
+  $("test-section").hidden = !testRun;
+  $("scenario-section").hidden = !!testRun;
+  for (const id of ["build", "back-to-builder"]) {
+    const b = $(id) as HTMLButtonElement;
+    b.disabled = running || state.busy;
+    b.title = running ? "Reset the Run first: leaving this screen would stop it with its items still on TAK Clients" : "";
+  }
+  $("build").hidden = !!testRun;
+
   const relocatable = s?.placement === "relocatable";
   $("anchor-section").hidden = !relocatable;
   for (const id of ["lat", "lon", "my-position"]) ($(id) as HTMLInputElement).disabled = running;
@@ -616,7 +664,7 @@ function update() {
   if (document.activeElement !== nameInput || nameInput.value.trim() !== dsName) nameInput.value = dsName;
   nameInput.disabled = !s || !e || running;
   nameInput.readOnly = locked;
-  ($("data-sync-default") as HTMLButtonElement).disabled = !s || !e || running || locked || (!!s && dsName === dataSyncNameFor(s));
+  ($("data-sync-default") as HTMLButtonElement).disabled = !s || !e || running || locked || (!!s && dsName === defaultNameOf(s));
   dsNote.classList.toggle("error", !!nameProblem);
   if (!s) dsNote.textContent = "Choose a Scenario.";
   else if (nameProblem) dsNote.textContent = nameProblem;

@@ -1,5 +1,6 @@
 package org.taktraining.presenter
 
+import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import org.json.JSONArray
@@ -15,6 +16,8 @@ class TakBridge(
     private val certs: CertStore,
     /** Opens the QR scanner; calls back with the scanned text, or null if cancelled. */
     private val scanQr: ((String?) -> Unit) -> Unit,
+    /** Asks where to save a file and writes it; calls back with the name it was saved as. */
+    private val saveFile: (String, ByteArray, (Result<String>) -> Unit) -> Unit,
     private val clientUid: String,
 ) {
     private val work = Executors.newSingleThreadExecutor()
@@ -47,6 +50,18 @@ class TakBridge(
                     )
                 }
                 enrollmentJson()
+            }
+            "saveFile" -> {
+                val name = args.getString(0)
+                val bytes = Base64.decode(args.getString(1), Base64.DEFAULT)
+                webView.post {
+                    saveFile(name, bytes) { result ->
+                        result.fold(
+                            { saved -> settle(id, true, JSONObject.quote(saved)) },
+                            { e -> settle(id, false, JSONObject.quote(e.message ?: "Couldn't save the file.")) },
+                        )
+                    }
+                }
             }
             "forgetEnrollment" -> run(id) { server.disconnect(); certs.forget(); "null" }
             "connect" -> run(id) { server.connect(); "null" }

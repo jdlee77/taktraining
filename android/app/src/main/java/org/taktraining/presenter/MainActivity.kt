@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.WindowManager
 import android.webkit.GeolocationPermissions
 import android.webkit.ValueCallback
@@ -12,6 +13,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -34,6 +36,12 @@ class MainActivity : AppCompatActivity() {
     private val filePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         fileCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
         fileCallback = null
+    }
+
+    private var saveCallback: ((Uri?) -> Unit)? = null
+    private val saver = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        saveCallback?.invoke(uri)
+        saveCallback = null
     }
 
     private var pendingGeolocation: Pair<String, GeolocationPermissions.Callback>? = null
@@ -85,13 +93,32 @@ class MainActivity : AppCompatActivity() {
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback
-                filePicker.launch("application/zip")
+                // The console and the Builder open zips; the Builder's import also takes KML, KMZ and GPX.
+                val types = params.acceptTypes.flatMap { it.split(",") }.map { it.trim() }.filter { "/" in it }.distinct()
+                filePicker.launch(if (types.size == 1) types[0] else "*/*")
                 return true
             }
         }
 
-        bridge = TakBridge(webView, CertStore(this), ::scanQr, clientUid())
+        bridge = TakBridge(webView, CertStore(this), ::scanQr, ::saveFile, clientUid())
         webView.addJavascriptInterface(bridge, "TakNative")
+        // Back closes what's open on the page, then goes back a page (Builder to console);
+        // the page refuses while a Run is live, since leaving would stop it.
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                webView.evaluateJavascript("(window.onAppBack&&window.onAppBack())===true") { handled ->
+                    if (handled == "true") return@evaluateJavascript
+                    if (webView.canGoBack()) {
+                        webView.goBack()
+                    } else {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                    }
+                }
+            }
+        })
+
         if (savedInstanceState == null) webView.loadUrl("https://$APP_HOST/assets/www/index.html")
         else webView.restoreState(savedInstanceState)
     }
@@ -106,6 +133,29 @@ class MainActivity : AppCompatActivity() {
                 .setOrientationLocked(false),
         )
     }
+
+    /** Ask where to save a file (a WebView can't download), then write it there. */
+    private fun saveFile(name: String, bytes: ByteArray, done: (Result<String>) -> Unit) {
+        saveCallback = { uri ->
+            done(
+                if (uri == null) {
+                    Result.failure(Exception("Not saved."))
+                } else {
+                    runCatching {
+                        val out = contentResolver.openOutputStream(uri) ?: error("Couldn't open the file to write.")
+                        out.use { it.write(bytes) }
+                        displayName(uri) ?: name
+                    }
+                },
+            )
+        }
+        saver.launch(name)
+    }
+
+    private fun displayName(uri: Uri): String? =
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
 
     /** A stable id for this tablet on the TAK Server. */
     private fun clientUid(): String {

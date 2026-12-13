@@ -12,13 +12,16 @@
     <h1><span class="brand">TAK Training</span> Scenario Builder</h1>
     <input id="scenario-name" aria-label="Scenario name" placeholder="Scenario name">
     <div class="toolbar">
+      <button id="to-presenter" class="secondary" title="Back to the Presenter console" hidden>← Presenter</button>
       <button id="drafts" class="secondary" title="Your drafts, a new Scenario, or the sample">Drafts</button>
       <label class="button secondary" title="Open a Scenario zip to edit it">Open zip<input id="open-zip" type="file" accept=".zip,application/zip" hidden></label>
       <button id="undo" class="secondary icon" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
       <button id="redo" class="secondary icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
       <button id="issues-button" class="secondary" aria-expanded="false">Issues <span id="issue-count" class="count">0</span></button>
       <button id="settings" class="secondary icon" title="Map and units" aria-label="Settings">⚙</button>
+      <button id="test-run" class="secondary" title="Play this draft onto real TAK Clients through this tablet's TAK Server" hidden>Test Run</button>
       <button id="export">Export zip</button>
+      <button id="add-to-library" title="Put this Scenario in the Presenter's library on this tablet" hidden>Add to library</button>
     </div>
   </header>
 

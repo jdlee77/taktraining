@@ -14,6 +14,7 @@ const js = (await build({
   target: ["chrome100", "safari15", "firefox100"],
   format: "iife",
   loader: { ".yaml": "text" },
+  define: { __IN_APP__: "false" },
   logLevel: "warning",
 })).outputFiles[0].text;
 

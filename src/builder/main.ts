@@ -7,6 +7,9 @@ import {
 } from "../scenario.ts";
 import { snapshotAt } from "../snapshot.ts";
 import { readScenarioZip, writeScenarioZip } from "../zip.ts";
+import { nativeBridge } from "../app/bridge.ts";
+import { libraryText, saveToLibrary } from "../app/library.ts";
+import { offerTestRun } from "../app/test-run.ts";
 import sampleYaml from "../../scenarios/convoy-demo/scenario.yaml";
 import {
   allIds, folderName, fromScenario, newDraft, randomId, toPreviewScenario, toYaml, uniqueId,
@@ -2676,26 +2679,127 @@ $("issues-button").addEventListener("click", () => {
   $("issues-button").setAttribute("aria-expanded", String(!panel.hidden));
 });
 
-$("export").addEventListener("click", () => {
-  if (issues.some((i) => i.level === "error")) {
-    $("issues-panel").hidden = false;
-    return toast("Fix the errors before exporting.", true);
-  }
+// Popovers open below the header, which wraps onto more rows on narrow screens.
+const header = document.querySelector("header")!;
+new ResizeObserver(() => document.body.style.setProperty("--header-height", `${header.offsetHeight}px`)).observe(header);
+
+/** Errors stop a Scenario leaving the Builder: show them and say so. */
+function blockedByErrors(doing: string): boolean {
+  if (!issues.some((i) => i.level === "error")) return false;
+  $("issues-panel").hidden = false;
+  $("issues-button").setAttribute("aria-expanded", "true");
+  toast(`Fix the errors before ${doing}.`, true);
+  return true;
+}
+const warningsNote = () => (issues.length ? ` (${issues.length} warning${issues.length === 1 ? "" : "s"})` : "");
+
+$("export").addEventListener("click", async () => {
+  if (blockedByErrors("exporting")) return;
   try {
     const folder = folderName(draft);
     const bytes = writeScenarioZip(folder, toYaml(draft));
+    if (IN_APP) {
+      // A WebView can't download: the app asks where to save it.
+      try {
+        const saved = await appBridge().saveFile(`${folder}.zip`, bytes, "application/zip");
+        toast(`Saved ${saved}${warningsNote()}. Share it to another tablet and use Import Scenario (.zip) there.`);
+      } catch (err) {
+        toast((err as Error).message, true);
+      }
+      return;
+    }
     const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/zip" }));
     const a = h("a", { href: url, download: `${folder}.zip` });
     document.body.append(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    const warnings = issues.length;
-    toast(`Exported ${folder}.zip${warnings ? ` (${warnings} warning${warnings === 1 ? "" : "s"})` : ""}. In the Presenter app, tap Import Scenario (.zip).`);
+    toast(`Exported ${folder}.zip${warningsNote()}. In the Presenter app, tap Import Scenario (.zip).`);
   } catch (err) {
     toast(`Couldn't export: ${(err as Error).message}`, true);
   }
 });
+
+// ---- On the tablet: the library and Test Run ------------------------------------
+// Inside the Presenter app the Builder sits next to the console and shares its storage.
+
+declare const __IN_APP__: boolean;
+const IN_APP = typeof __IN_APP__ !== "undefined" && __IN_APP__;
+let bridgeInstance: ReturnType<typeof nativeBridge> | undefined;
+const appBridge = () => (bridgeInstance ??= nativeBridge());
+
+/** Which library entry each draft was added as, so adding again updates it quietly. */
+const LIBRARY_KEYS = "taktraining.builder.library-keys";
+const libraryKeys = (): Record<string, string> => {
+  try {
+    return JSON.parse(localStorage.getItem(LIBRARY_KEYS) ?? "{}");
+  } catch {
+    return {};
+  }
+};
+
+/** Go to the console, keeping the Builder in the back history when it came from there. */
+function toConsole(query = "") {
+  location.href = `index.html${query}`;
+}
+
+if (IN_APP) {
+  for (const id of ["to-presenter", "test-run", "add-to-library"]) $(id).hidden = false;
+  $("export").textContent = "Save zip";
+  $("export").className = "secondary";
+  $("export").title = "Save the Scenario as a zip, to share it with another tablet";
+  document.body.classList.add("in-app");
+
+  $("to-presenter").addEventListener("click", () => {
+    persist();
+    if (document.referrer.endsWith("/index.html") && window.history.length > 1) window.history.back();
+    else toConsole();
+  });
+
+  $("add-to-library").addEventListener("click", () => {
+    if (blockedByErrors("adding it to the library")) return;
+    const key = libraryKeys()[draft.id] ?? folderName(draft);
+    const text = toYaml(draft);
+    const existing = libraryText(key);
+    if (existing !== undefined && libraryKeys()[draft.id] !== key && existing !== text) {
+      if (!confirm(`The library already has a Scenario called "${key}". Replace it with this one?`)) return;
+    }
+    try {
+      saveToLibrary(key, text);
+      localStorage.setItem(LIBRARY_KEYS, JSON.stringify({ ...libraryKeys(), [draft.id]: key }));
+      toast(`"${draft.name}" is in the library${warningsNote()}. Tap ← Presenter to run it. Adding it again updates it.`);
+    } catch (err) {
+      toast(`Couldn't add it: ${(err as Error).message}`, true);
+    }
+  });
+
+  $("test-run").addEventListener("click", () => {
+    if (blockedByErrors("a Test Run")) return;
+    persist();
+    stopPlaying();
+    offerTestRun({ yaml: toYaml(draft), draftId: draft.id, ...(draft.anchor ? { designAnchor: draft.anchor } : {}) });
+    toConsole("?test");
+  });
+}
+
+/** The app's back button: close what's open before leaving the page. */
+(window as unknown as { onAppBack: () => boolean }).onAppBack = () => {
+  const open = document.querySelector<HTMLDialogElement>("dialog[open]");
+  if (open) {
+    open.close();
+    return true;
+  }
+  if (!$("issues-panel").hidden) {
+    $("issues-panel").hidden = true;
+    return true;
+  }
+  if (tool !== "select") {
+    setTool("select");
+    return true;
+  }
+  persist();
+  return false;
+};
 
 // ---- Opening, drafts, settings ---------------------------------------------------
 
