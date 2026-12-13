@@ -86,6 +86,7 @@ export class Run {
           time: now,
           staleAfter: ACTOR_STALE_SECONDS,
           position: state.position,
+          hae: state.alt,
           callsign: actor.callsign,
           track: { course: state.course, speed: paused ? 0 : state.speed },
           remarks: actor.remarks,

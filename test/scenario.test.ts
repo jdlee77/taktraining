@@ -84,4 +84,33 @@ timeline:
 `),
     ).toThrow(/duplicate ids: x[\s\S]*colour|colour[\s\S]*duplicate ids: x/);
   });
+
+  it("gives Followers their leader's Path, later by their delay", () => {
+    const s = parseScenario(`
+version: 3
+name: Convoy
+placement: fixed
+actors:
+  - id: lead
+    callsign: LEAD
+    type: a-f-G-E-V
+    appear: 10
+    path: { speed: 10, points: [{ lat: 1, lon: 1 }, { lat: 1, lon: 1.01, arrive: 100 }] }
+  - { id: two, callsign: TWO, type: a-f-G-E-V, follow: { actor: lead, delay: 5 } }
+  - { id: three, callsign: THREE, type: a-f-G-E-V, follow: { actor: two, delay: 5 } }
+`);
+    const [, two, three] = s.actors;
+    expect(two.appear).toBe(15);
+    expect(three.appear).toBe(20);
+    expect(three.follow).toEqual({ actor: "two", delay: 5 });
+    expect(three.path.points[1]).toMatchObject({ lat: 1, lon: 1.01, arrive: 110 });
+  });
+
+  it("rejects Followers with no leader, or following in a circle", () => {
+    const base = "version: 3\nname: Bad\nplacement: fixed\nactors:\n";
+    expect(() => parseScenario(base + "  - { id: a, callsign: A, type: a-f-G, follow: { actor: nobody, delay: 5 } }\n")).toThrow(/no Actor "nobody" to follow/);
+    expect(() =>
+      parseScenario(base + "  - { id: a, callsign: A, type: a-f-G, follow: { actor: b, delay: 5 } }\n  - { id: b, callsign: B, type: a-f-G, follow: { actor: a, delay: 5 } }\n"),
+    ).toThrow(/round in a circle/);
+  });
 });

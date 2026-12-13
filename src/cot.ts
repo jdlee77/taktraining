@@ -16,6 +16,8 @@ export interface CotEvent {
   /** Seconds until TAK Clients should treat this as out of date. */
   staleAfter: number;
   position: LatLon;
+  /** Metres above the ellipsoid; unknown if left out. */
+  hae?: number;
   callsign?: string;
   track?: { course: number; speed: number };
   remarks?: string;
@@ -40,7 +42,7 @@ export function buildEvent(e: CotEvent): string {
     `<event version="2.0" uid="${escape(e.uid)}" type="${escape(e.type)}" how="${escape(e.how)}" ` +
     `time="${time}" start="${time}" stale="${stale}">` +
     `<point lat="${e.position.lat.toFixed(7)}" lon="${e.position.lon.toFixed(7)}" ` +
-    `hae="${UNKNOWN}" ce="${UNKNOWN}" le="${UNKNOWN}"/>` +
+    `hae="${e.hae === undefined ? UNKNOWN : e.hae.toFixed(1)}" ce="${UNKNOWN}" le="${UNKNOWN}"/>` +
     `<detail>${detail}</detail></event>`
   );
 }

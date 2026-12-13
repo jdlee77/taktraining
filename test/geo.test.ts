@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actorEnd, actorStateAt, distance, relativeTo, resolve } from "../src/geo.ts";
+import { actorEnd, actorStateAt, distance, planPath, relativeTo, resolve } from "../src/geo.ts";
 import type { Actor, PathEnd, PathPoint } from "../src/scenario.ts";
 
 const anchor = { lat: 27.95, lon: -82.46 };
@@ -90,5 +90,58 @@ describe("positions and movement", () => {
     const st = actorStateAt(actor([{ east: 5, north: 5 }]), 30, anchor);
     expect(st.visible).toBe(true);
     expect(near(st.position, 5, 5)).toBeLessThan(0.5);
+  });
+});
+
+describe("air Actors and timing (format 3)", () => {
+  it("changes altitude steadily between waypoints", () => {
+    const a = actor([{ east: 0, north: 0, alt: 100 }, { east: 100, north: 0, alt: 300 }, { east: 200, north: 0 }]);
+    expect(actorStateAt(a, 5, anchor).alt).toBeCloseTo(200, 5);
+    expect(actorStateAt(a, 15, anchor).alt).toBeCloseTo(300, 5); // keeps the last altitude given
+    expect(actorStateAt(actor(square), 5, anchor).alt).toBeUndefined();
+  });
+
+  it("orbits a waypoint, entering on the side it comes from, then carries on", () => {
+    const orbit = { radius: 100, duration: 60, direction: "clockwise" as const };
+    // From 500 m west, at 10 m/s: 400 m to the circle's west edge, then circles.
+    const a = actor([{ east: -500, north: 0 }, { east: 0, north: 0, orbit }, { east: 0, north: 1000 }]);
+    const entry = actorStateAt(a, 40, anchor);
+    expect(near(entry.position, -100, 0)).toBeLessThan(0.5);
+    // A quarter of the circle (157 m) later it's at the north edge, heading east.
+    const quarter = actorStateAt(a, 40 + (Math.PI * 100) / 2 / 10, anchor);
+    expect(near(quarter.position, 0, 100)).toBeLessThan(1);
+    expect(quarter.course).toBeCloseTo(90, 0);
+    expect(quarter.speed).toBe(10);
+    // Leaves the circle after 60 s, from where it got to.
+    const plan = planPath(a, anchor);
+    expect(plan.stretches.map((s) => s.kind)).toEqual(["drive", "orbit", "drive"]);
+    expect(plan.stretches[1].end - plan.stretches[1].start).toBeCloseTo(60, 6);
+    // 600 m of circling = 0.955 of a lap, so it leaves just short of the west edge.
+    expect(distance(plan.stretches[2].from, resolve({ east: 0, north: 0 }, anchor))).toBeCloseTo(100, 0);
+  });
+
+  it("orbits anticlockwise when told", () => {
+    const a = actor([{ east: -500, north: 0 }, { east: 0, north: 0, orbit: { radius: 100, duration: 60, direction: "counterclockwise" } }]);
+    const quarter = actorStateAt(a, 40 + (Math.PI * 100) / 2 / 10, anchor);
+    expect(near(quarter.position, 0, -100)).toBeLessThan(1);
+    expect(quarter.course).toBeCloseTo(90, 0);
+  });
+
+  it("sets the speed of the Legs before a pinned arrival time", () => {
+    // 200 m to waypoint 3, with a 20 s wait at waypoint 2: arriving at +01:00 leaves 40 s of driving.
+    const a = actor([{ east: 0, north: 0 }, { east: 100, north: 0, wait: 20 }, { east: 200, north: 0, arrive: 60 }, { east: 300, north: 0 }], "hold", { appear: 0 });
+    const plan = planPath(a, anchor);
+    expect(plan.legSpeeds[0]).toBeCloseTo(5, 6);
+    expect(plan.legSpeeds[1]).toBeCloseTo(5, 6);
+    expect(plan.legSpeeds[2]).toBe(10); // back to the Path's own speed afterwards
+    expect(near(actorStateAt(a, 60, anchor).position, 200, 0)).toBeLessThan(0.5);
+    expect(plan.impossibleArrivals).toEqual([]);
+  });
+
+  it("counts appear time, and flags arrival times that can't be met", () => {
+    const late = actor([{ east: 0, north: 0 }, { east: 100, north: 0, arrive: 90 }], "hold", { appear: 70 });
+    expect(planPath(late, anchor).legSpeeds[0]).toBeCloseTo(5, 6);
+    const impossible = actor([{ east: 0, north: 0, wait: 30 }, { east: 100, north: 0, arrive: 20 }]);
+    expect(planPath(impossible, anchor).impossibleArrivals).toEqual([1]);
   });
 });

@@ -108,6 +108,19 @@ describe("Run", () => {
     expect(run2.itemCount).toBe(1);
   });
 
+  it("reports an air Actor's altitude", () => {
+    const air = parseScenario(`
+version: 3
+name: Air
+placement: fixed
+actors:
+  - { id: uav, callsign: UAV, type: a-f-A-M-F-Q, path: { speed: 50, points: [{ lat: 27.95, lon: -82.46, alt: 450 }] } }
+`);
+    const sent: string[] = [];
+    new Run(air, (x) => sent.push(x), { id: "r5" }).advanceTo(0, now);
+    expect(sent[0]).toContain('hae="450.0"');
+  });
+
   it("Reset removes everything the Run created that is still on TAK Clients, then stops", () => {
     const { run, sent } = play();
     run.advanceTo(0, now);

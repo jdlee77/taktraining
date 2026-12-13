@@ -7,6 +7,8 @@ export interface ShownActor {
   callsign: string;
   type: string;
   position: LatLon;
+  /** Metres above sea level, if the Path gives one. */
+  alt?: number;
   course: number;
   /** Metres per second; 0 while waiting or finished. */
   speed: number;
@@ -37,6 +39,7 @@ export function snapshotAt(s: Scenario, t: number, anchor: LatLon | undefined): 
       callsign: actor.callsign,
       type: actor.type,
       position: st.position,
+      alt: st.alt,
       course: st.course,
       speed: st.speed,
       stale: st.finished && actor.path.end === "stale",

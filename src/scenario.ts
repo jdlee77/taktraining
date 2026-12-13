@@ -2,7 +2,7 @@ import { parse } from "yaml";
 import { z } from "zod";
 
 /** The newest Scenario format this code understands. Older formats are still read. */
-export const SCENARIO_FORMAT = 2;
+export const SCENARIO_FORMAT = 3;
 
 /** A position relative to the Anchor, in metres east and north of it. */
 const Relative = z.object({ east: z.number(), north: z.number() }).strict();
@@ -30,6 +30,21 @@ const PointExtras = {
   speed: z.number().positive().optional(),
   /** Seconds the Actor stays at this waypoint before moving on. */
   wait: z.number().nonnegative().optional(),
+  /** Format 3: metres above sea level from here on (air Actors), changing steadily to the next altitude. */
+  alt: z.number().optional(),
+  /** Format 3: the Run Time the Actor reaches this waypoint; the Legs before it get the speed that takes. */
+  arrive: Offset.optional(),
+  /** Format 3: circle this waypoint after reaching it, then carry on. */
+  orbit: z
+    .object({
+      /** Metres. */
+      radius: z.number().positive(),
+      /** Seconds spent circling. */
+      duration: Offset,
+      direction: z.enum(["clockwise", "counterclockwise"]).default("clockwise"),
+    })
+    .strict()
+    .optional(),
 };
 const PathPoint = z.union([Relative.extend(PointExtras).strict(), Absolute.extend(PointExtras).strict()]);
 
@@ -66,19 +81,27 @@ const Actor = z
     /** When the Actor first shows up on TAK Clients. */
     appear: Offset.default(0),
     path: Path.optional(),
+    /**
+     * Format 3: move along another Actor's Path, `delay` seconds behind it, as in a
+     * convoy. A Follower has no Path or appear time of its own.
+     */
+    follow: z.object({ actor: Id, delay: Offset }).strict().optional(),
     /** Format 1: one speed and a list of waypoints. Read, but written as `path`. */
     route: z.object({ speed: z.number().positive(), waypoints: z.array(Position).min(1) }).strict().optional(),
     end: z.enum(["hold", "disappear", "stale"]).optional(),
   })
   .strict()
   .superRefine((a, ctx) => {
-    if (!a.path === !a.route) ctx.addIssue({ code: "custom", message: "give an Actor a path" });
-    if (a.route && a.path) ctx.addIssue({ code: "custom", message: "use path or route, not both" });
-    if (a.end && a.path) ctx.addIssue({ code: "custom", path: ["end"], message: "put end inside path" });
+    const ways = [a.path, a.route, a.follow].filter(Boolean).length;
+    if (ways === 0) ctx.addIssue({ code: "custom", message: "give an Actor a path, or an Actor to follow" });
+    if (ways > 1) ctx.addIssue({ code: "custom", message: "use one of path, route or follow" });
+    if (a.end && !a.route) ctx.addIssue({ code: "custom", path: ["end"], message: "put end inside path" });
+    if (a.follow && a.appear) ctx.addIssue({ code: "custom", path: ["appear"], message: "a Follower appears when it reaches its leader's start" });
   })
   .transform(({ route, end, path, ...rest }) => ({
     ...rest,
-    path: (path ?? { speed: route!.speed, points: route!.waypoints, end: end ?? "hold" }) as z.output<typeof Path>,
+    // Followers get their leader's Path once the whole file is read.
+    path: (path ?? (route ? { speed: route.speed, points: route.waypoints, end: end ?? "hold" } : undefined)) as z.output<typeof Path>,
   }));
 
 const MarkerEvent = z
@@ -114,7 +137,38 @@ const ScenarioFile = z
     builder: z.record(z.string(), z.unknown()).optional(),
   })
   .strict()
+  .transform((s, ctx) => {
+    // A Follower moves along its leader's Path, `delay` seconds later.
+    const byId = new Map(s.actors.map((a) => [a.id, a]));
+    const resolving = new Set<string>();
+    const resolve = (a: (typeof s.actors)[number], i: number): boolean => {
+      if (!a.follow || a.path) return true;
+      const leader = byId.get(a.follow.actor);
+      if (!leader) {
+        ctx.addIssue({ code: "custom", path: ["actors", i, "follow", "actor"], message: `there's no Actor "${a.follow.actor}" to follow` });
+        return false;
+      }
+      if (resolving.has(a.id)) {
+        ctx.addIssue({ code: "custom", path: ["actors", i, "follow"], message: "Followers can't follow each other round in a circle" });
+        return false;
+      }
+      resolving.add(a.id);
+      const ok = resolve(leader, s.actors.indexOf(leader));
+      resolving.delete(a.id);
+      if (!ok) return false;
+      const delay = a.follow.delay;
+      a.appear = leader.appear + delay;
+      a.path = {
+        ...leader.path,
+        points: leader.path.points.map((p) => ({ ...p, ...(p.arrive !== undefined ? { arrive: p.arrive + delay } : {}) })),
+      };
+      return true;
+    };
+    s.actors.forEach((a, i) => resolve(a, i));
+    return s;
+  })
   .superRefine((s, ctx) => {
+    if (s.actors.some((a) => !a.path)) return; // reported above
     const wantRelative = s.placement === "relocatable";
     const check = (p: object, path: (string | number)[]) => {
       if (("east" in p) !== wantRelative) {
