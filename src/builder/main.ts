@@ -1611,12 +1611,24 @@ $("symbol-raw").addEventListener("keydown", (e) => {
 
 const map = L.map("map", { zoomControl: true, attributionControl: true, doubleClickZoom: false }).setView([27.95, -82.46], 13);
 let tiles: L.TileLayer | undefined;
+/**
+ * OpenStreetMap's tile policy needs the page's web address (the Referer), which a page
+ * opened as a file can't send, so it always answers "Access blocked" there.
+ */
+const OPENED_AS_FILE = location.protocol === "file:";
 /** Set once OpenStreetMap has refused this page; until then, unknown. */
-let osmRefused: boolean | undefined;
+let osmRefused: boolean | undefined = OPENED_AS_FILE ? true : undefined;
+let toldAboutFile = false;
 function applyTiles() {
   tiles?.remove();
   let url = settings.tileUrl || OSM_TILES;
-  if (url === OSM_TILES && osmRefused) url = FALLBACK_TILES.url;
+  if (url === OSM_TILES && osmRefused) {
+    url = FALLBACK_TILES.url;
+    if (OPENED_AS_FILE && !toldAboutFile) {
+      toldAboutFile = true;
+      setTimeout(() => toast(`Opened as a file, the Builder can't use OpenStreetMap's map (it needs a web address), so the map is ${FALLBACK_TILES.name}. Host it on GitHub Pages for OpenStreetMap, or choose another map under ⚙.`), 1500);
+    }
+  }
   const service = serviceForUrl(url);
   tiles = L.tileLayer(url, {
     maxZoom: 20,
