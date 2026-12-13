@@ -10,6 +10,28 @@ A platform that plays prepared Scenarios into a TAK environment so that people h
 A scripted timeline of timed events that, when played, put content (units, markers, routes, alerts, chat, files) onto TAK devices. A static setup is a Scenario whose events all happen at the start.
 _Avoid_: Demo, exercise, script, mission
 
+**Actor**:
+A simulated entity in a Scenario, with an identity (callsign, type, affiliation) and movement over time. Never a real person.
+_Avoid_: Bot, sim unit, track, entity
+
+**Cue**:
+A named point in a Scenario's timeline that the Presenter can jump forward to.
+_Avoid_: Marker (taken by TAK), checkpoint, chapter, bookmark
+
+**Anchor**:
+The location a relocatable Scenario is placed around, chosen by the Presenter when a Run starts. A Scenario is either relocatable (positions relative to the Anchor) or fixed (absolute coordinates).
+_Avoid_: Origin, center, reference point
+
+### Playing
+
+**Run**:
+One play of a Scenario, from start to reset or stop, for one audience. A Scenario can have many Runs; each Run has its own identity.
+_Avoid_: Session, playback, instance, execution
+
+**Reset**:
+Ending a Run and removing everything that Run put onto TAK Clients.
+_Avoid_: Clear, wipe, cleanup
+
 ### People and devices
 
 **Presenter**:
