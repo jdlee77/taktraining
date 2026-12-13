@@ -2,7 +2,7 @@ import L from "leaflet";
 import { clearDataSync, deleteDataSync } from "../clear.ts";
 import { DataSync, dataSyncNameFor, dataSyncNameProblem, type DataSyncTokens } from "../datasync.ts";
 import { resolve, scenarioDuration } from "../geo.ts";
-import { snapshotAt } from "../snapshot.ts";
+import { snapshotAt, type ShownRoute, type ShownShape } from "../snapshot.ts";
 import { RunPlayer, type Speed } from "../run.ts";
 import type { LatLon, Scenario } from "../scenario.ts";
 import { nativeBridge, type Enrollment } from "./bridge.ts";
@@ -73,12 +73,28 @@ function drawPreview(fit: boolean) {
       .bindTooltip(`${actor.callsign} path`)
       .addTo(preview);
   }
-  for (const { at, marker } of s.timeline) {
-    const p = ll(resolve(marker.position, anchor));
-    bounds.push(p);
-    L.circleMarker(p, { radius: 6, color: "#e8d15a", weight: 2, fillOpacity: 0.15 })
-      .bindTooltip(`${marker.callsign} (at ${formatTime(at)})`)
-      .addTo(preview);
+  for (const e of s.timeline) {
+    if ("marker" in e) {
+      const p = ll(resolve(e.marker.position, anchor));
+      bounds.push(p);
+      L.circleMarker(p, { radius: 6, color: "#e8d15a", weight: 2, fillOpacity: 0.15 })
+        .bindTooltip(`${e.marker.callsign} (at ${formatTime(e.at)})`)
+        .addTo(preview);
+    } else if ("route" in e || "shape" in e) {
+      const pts = ("route" in e ? e.route.points : e.shape.points).map((p) => ll(resolve(p, anchor)));
+      bounds.push(...pts);
+    }
+  }
+  // Routes and Shapes, each as it looks when it goes up.
+  for (const e of s.timeline) {
+    if (!("route" in e || "shape" in e)) continue;
+    const id = "route" in e ? e.route.id : e.shape.id;
+    const at = ` (at ${formatTime(e.at)})`;
+    const shown = snapshotAt(s, e.at, anchor);
+    const route = shown.routes.find((r) => r.id === id);
+    const shape = shown.shapes.find((x) => x.id === id);
+    if ("route" in e && route) drawRoute(route, preview, 0.6).bindTooltip(`Route ${route.name}${at}`);
+    if ("shape" in e && shape) drawShape(shape, preview, 0.6).bindTooltip(`${shape.label || "Shape"}${at}`);
   }
   if (fit && bounds.length) map.fitBounds(L.latLngBounds(bounds), { padding: [40, 40], maxZoom: 17 });
 }
@@ -96,6 +112,12 @@ function drawLive(elapsed: number) {
       .bindTooltip(marker.callsign, { permanent: true, direction: "right", offset: [8, 0] })
       .addTo(live);
   }
+  for (const route of shown.routes) drawRoute(route, live, 1).bindTooltip(route.name);
+  for (const shape of shown.shapes) drawShape(shape, live, 1).bindTooltip(shape.label || "Shape");
+  for (const alert of shown.alerts) {
+    const actor = shown.actors.find((a) => a.id === alert.actor);
+    if (actor) L.circleMarker([actor.position.lat, actor.position.lon], { radius: 16, color: "#ff3b30", weight: 3, fillOpacity: 0.1, className: "alerting" }).addTo(live);
+  }
   for (const actor of shown.actors) {
     L.circleMarker([actor.position.lat, actor.position.lon], {
       radius: 8,
@@ -107,6 +129,24 @@ function drawLive(elapsed: number) {
       .bindTooltip(actor.callsign, { permanent: true, direction: "right", offset: [8, 0] })
       .addTo(live);
   }
+}
+
+function drawRoute(r: ShownRoute, layer: L.LayerGroup, opacity: number): L.Polyline {
+  const line = L.polyline(r.points.map((p) => [p.lat, p.lon] as L.LatLngTuple), { color: r.color, weight: 4, opacity }).addTo(layer);
+  r.points.forEach((p, i) => {
+    if (p.name || i === 0 || i === r.points.length - 1) L.circleMarker([p.lat, p.lon], { radius: 4, color: r.color, weight: 2, fillOpacity: 1, opacity }).addTo(layer);
+  });
+  return line;
+}
+
+function drawShape(sh: ShownShape, layer: L.LayerGroup, opacity: number): L.Path {
+  const style = { color: sh.color, weight: 3, opacity, fill: !!sh.fill, fillColor: sh.fill, fillOpacity: sh.fill ? sh.opacity : 0 };
+  const ll = sh.points.map((p) => [p.lat, p.lon] as L.LatLngTuple);
+  const shape =
+    sh.kind === "circle" ? L.circle(ll[0], { ...style, radius: sh.radius ?? 0 })
+    : sh.kind === "line" ? L.polyline(ll, { ...style, fill: false })
+    : L.polygon(ll, style);
+  return shape.addTo(layer);
 }
 
 // ---- Scenarios ----------------------------------------------------------

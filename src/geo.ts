@@ -1,4 +1,4 @@
-import type { Actor, LatLon, Position, Scenario } from "./scenario.ts";
+import { untilOf, type Actor, type LatLon, type Position, type Scenario } from "./scenario.ts";
 
 const EARTH_RADIUS_M = 6_371_008.8;
 const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -239,8 +239,13 @@ export function scenarioDuration(s: Scenario): number {
   const anchor = s.placement === "relocatable" ? { lat: 0, lon: 0 } : undefined;
   return Math.max(
     0,
-    ...s.timeline.map((e) => Math.max(e.at, e.marker.until ?? 0)),
+    ...s.timeline.map((e) => Math.max(e.at, untilOf(e) ?? 0)),
     ...s.cues.map((c) => c.at),
     ...s.actors.map((a) => actorEnd(a, anchor)),
   );
+}
+
+/** The four corners of the rectangle with opposite corners `a` and `b`, in order round it. */
+export function rectangleCorners(a: LatLon, b: LatLon): LatLon[] {
+  return [a, { lat: a.lat, lon: b.lon }, b, { lat: b.lat, lon: a.lon }];
 }

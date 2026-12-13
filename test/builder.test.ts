@@ -83,7 +83,7 @@ describe("drafts", () => {
     expect(yaml).toContain('appear: "+00:30"');
     const s = parseScenario(yaml);
     expect(s.actors[0].path.points[1]).toMatchObject({ wait: 60, speed: 5 });
-    expect(s.timeline[0].marker.until).toBe(600);
+    expect((s.timeline[0] as { marker: { until?: number } }).marker.until).toBe(600);
 
     const back = fromScenario(s, { lat: 0, lon: 0 });
     expect(back.sides).toEqual(d.sides);
@@ -271,5 +271,65 @@ describe("public safety symbols", () => {
     expect(labels("sar drone")).toEqual(["Search and rescue drone"]);
     expect(NOT_YET.test("fire engine")).toBe(true);
     expect(NOT_YET.test("police")).toBe(false);
+  });
+});
+
+describe("Routes, Shapes, alerts and Chat Messages in drafts", () => {
+  const make = async () => {
+    const { newDraft } = await import("../src/builder/draft.ts");
+    const d = newDraft("Content");
+    d.actors.push({ id: "lead", callsign: "LEAD", type: "a-f-G-U-C", appear: 0, path: { speed: 10, end: "hold", points: [{ lat: 27.95, lon: -82.46 }, { lat: 27.95, lon: -82.45 }] } });
+    d.routes.push({ id: "msr", name: "MSR", points: [{ lat: 27.95, lon: -82.46, name: "SP" }, { lat: 27.95, lon: -82.45 }], method: "driving", direction: "infil", color: "#ffffff", at: 0, fromPath: "lead" });
+    d.shapes.push({ id: "zone", kind: "circle", label: "Zone", points: [{ lat: 27.95, lon: -82.455 }], radius: 150, color: "#ff0000", fill: "#ff0000", opacity: 0.3, at: 10, until: 300 });
+    d.shapes.push({ id: "pl", kind: "line", points: [{ lat: 27.94, lon: -82.46 }, { lat: 27.94, lon: -82.45 }], color: "#ff0000", fill: "#ff0000", opacity: 0.3, at: 0 });
+    d.alerts.push({ id: "help", actor: "lead", kind: "ring-the-bell", at: 20, until: 40 });
+    d.chats.push({ id: "hi", from: "lead", text: "Moving", at: 5 });
+    return d;
+  };
+
+  it("round-trip through scenario.yaml as format 4", async () => {
+    const { toYaml, fromScenario } = await import("../src/builder/draft.ts");
+    const d = await make();
+    const yaml = toYaml(d);
+    expect(yaml).toContain("version: 4");
+    const s = parseScenario(yaml);
+    const line = s.timeline.find((e) => "shape" in e && e.shape.kind === "line") as { shape: { fill?: string } };
+    expect(line.shape.fill).toBeUndefined(); // lines have no fill
+    expect(s.timeline.map((e) => Object.keys(e)[1])).toEqual(["route", "shape", "chat", "shape", "alert"]);
+    const back = fromScenario(s, { lat: 0, lon: 0 });
+    expect(back.routes[0]).toMatchObject({ name: "MSR", fromPath: "lead", points: [{ name: "SP" }, {}] });
+    expect(back.shapes.map((x) => x.kind)).toEqual(["line", "circle"]); // in time order
+    expect(back.shapes[1]).toMatchObject({ radius: 150, until: 300, fill: "#ff0000" });
+    expect(back.alerts[0]).toMatchObject({ actor: "lead", kind: "ring-the-bell", at: 20, until: 40 });
+    expect(back.chats[0]).toMatchObject({ from: "lead", text: "Moving", at: 5 });
+  });
+
+  it("stay on format 2 or 3 when unused, and old drafts upgrade", async () => {
+    const { toYaml, upgradeDraft } = await import("../src/builder/draft.ts");
+    const d = await make();
+    d.routes = []; d.shapes = []; d.alerts = []; d.chats = [];
+    expect(toYaml(d)).toContain("version: 2");
+    const old = { ...d } as Partial<typeof d>;
+    delete old.routes; delete old.chats;
+    const up = upgradeDraft(old as typeof d);
+    expect(up.routes).toEqual([]);
+    expect(up.chats).toEqual([]);
+  });
+
+  it("are checked by Issues", async () => {
+    const { findIssues } = await import("../src/builder/issues.ts");
+    const d = await make();
+    expect(findIssues(d).filter((i) => i.level === "error")).toEqual([]);
+    d.actors[0].path.points[1].lat += 0.01;
+    expect(findIssues(d).map((i) => i.message)).toContainEqual(expect.stringMatching(/MSR was made from LEAD's Path, which has changed/));
+    d.chats[0].text = "";
+    d.alerts[0].until = 10;
+    d.shapes[0].points = [];
+    const messages = findIssues(d).map((i) => i.message);
+    expect(messages).toContainEqual(expect.stringMatching(/Chat Message from LEAD has no text/));
+    expect(messages).toContainEqual(expect.stringMatching(/alert is cancelled before it starts/));
+    expect(messages).toContainEqual(expect.stringMatching(/Zone isn't finished/));
+    d.actors = [];
+    expect(findIssues(d).map((i) => i.message)).toContainEqual(expect.stringMatching(/alert is from an Actor that's been deleted/));
   });
 });

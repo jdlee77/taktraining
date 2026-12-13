@@ -1,5 +1,5 @@
 /** Drafts and settings, kept in this browser's storage. */
-import type { Draft } from "./draft.ts";
+import { upgradeDraft, type Draft } from "./draft.ts";
 import type { SpeedUnit } from "./units.ts";
 
 const DRAFTS = "taktraining.builder.drafts";
@@ -29,7 +29,9 @@ function read<T>(key: string, fallback: T): T {
 }
 
 export function loadDrafts(): Record<string, Draft> {
-  return read<Record<string, Draft>>(DRAFTS, {});
+  const all = read<Record<string, Draft>>(DRAFTS, {});
+  for (const id of Object.keys(all)) all[id] = upgradeDraft(all[id]);
+  return all;
 }
 
 /** Save a draft. Returns false if the browser's storage is full. */

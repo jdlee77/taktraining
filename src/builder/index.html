@@ -69,6 +69,20 @@
             <button id="add-actor">Add Actor</button>
             <button id="add-marker" class="secondary">Add marker</button>
           </div>
+          <div class="row">
+            <button id="add-route" class="secondary">Add Route</button>
+            <button id="add-shape" class="secondary">Add Shape</button>
+          </div>
+          <div id="shape-kinds" class="row" hidden>
+            <button class="secondary small" data-kind="circle">◯ Circle</button>
+            <button class="secondary small" data-kind="rectangle">▭ Rectangle</button>
+            <button class="secondary small" data-kind="polygon">⬠ Polygon</button>
+            <button class="secondary small" data-kind="line">╱ Line</button>
+          </div>
+          <div class="row">
+            <button id="add-alert" class="secondary">Add alert</button>
+            <button id="add-chat" class="secondary">Add Chat Message</button>
+          </div>
           <label class="field">Show<select id="side-filter"></select></label>
           <ul id="items" class="items"></ul>
         </section>
@@ -87,9 +101,10 @@
       <div id="draw-overlay" hidden></div>
       <div class="map-tools" role="toolbar" aria-label="Map tools">
         <button data-tool="select" class="secondary" title="Select and drag">Select</button>
-        <button data-tool="draw" class="secondary" title="Draw the selected Actor's Path with a finger, stylus or mouse. Two fingers pan and zoom.">Draw</button>
-        <button data-tool="tap" class="secondary" title="Tap the map to add waypoints to the selected Actor's Path">Tap points</button>
+        <button data-tool="draw" class="secondary" title="Draw the selected Path, Route or Shape with a finger, stylus or mouse. Two fingers pan and zoom.">Draw</button>
+        <button data-tool="tap" class="secondary" title="Tap the map to add points to the selected Path, Route or Shape">Tap points</button>
       </div>
+      <div id="chat-feed" class="chat-feed" hidden aria-live="polite"></div>
       <p id="hint" class="hint" hidden></p>
     </div>
   </main>

@@ -9,8 +9,11 @@ import {
   formatOffset,
   parseScenario,
   SCENARIO_FORMAT,
+  type AlertKind,
   type LatLon,
   type PathEnd,
+  type RouteMethod,
+  type ShapeKind,
   type Scenario,
   type TeamColor,
   type TeamRole,
@@ -61,6 +64,53 @@ export interface DraftMarker extends LatLon {
   side?: string;
 }
 
+export interface DraftRoute {
+  id: string;
+  name: string;
+  /** Named points are checkpoints. */
+  points: (LatLon & { name?: string })[];
+  method: RouteMethod;
+  direction: "infil" | "exfil";
+  color: string;
+  remarks?: string;
+  at: number;
+  until?: number;
+  side?: string;
+  /** The Actor whose Path this Route was copied from, to warn when they no longer match. */
+  fromPath?: string;
+}
+
+export interface DraftShape {
+  id: string;
+  kind: ShapeKind;
+  label?: string;
+  /** Circle: the centre. Rectangle: two opposite corners. Polygon and line: the points. */
+  points: LatLon[];
+  radius?: number;
+  color: string;
+  fill?: string;
+  opacity: number;
+  remarks?: string;
+  at: number;
+  until?: number;
+  side?: string;
+}
+
+export interface DraftAlert {
+  id: string;
+  actor: string;
+  kind: AlertKind;
+  at: number;
+  until?: number;
+}
+
+export interface DraftChat {
+  id: string;
+  from: string;
+  text: string;
+  at: number;
+}
+
 export interface DraftCue {
   id: string;
   name: string;
@@ -83,6 +133,10 @@ export interface Draft {
   anchor: LatLon | null;
   actors: DraftActor[];
   markers: DraftMarker[];
+  routes: DraftRoute[];
+  shapes: DraftShape[];
+  alerts: DraftAlert[];
+  chats: DraftChat[];
   cues: DraftCue[];
   sides: Side[];
   /** When the draft was last changed (ms since 1970). */
@@ -98,10 +152,19 @@ export function newDraft(name = "New Scenario"): Draft {
     anchor: null,
     actors: [],
     markers: [],
+    routes: [],
+    shapes: [],
+    alerts: [],
+    chats: [],
     cues: [],
     sides: [],
     updated: Date.now(),
   };
+}
+
+/** A draft saved by an older Builder, with what's been added since. */
+export function upgradeDraft(d: Draft): Draft {
+  return { ...d, routes: d.routes ?? [], shapes: d.shapes ?? [], alerts: d.alerts ?? [], chats: d.chats ?? [] };
 }
 
 export function randomId(): string {
@@ -117,7 +180,8 @@ export function uniqueId(text: string, taken: Iterable<string>): string {
   return id;
 }
 
-export const allIds = (d: Draft) => [...d.actors.map((a) => a.id), ...d.markers.map((m) => m.id)];
+export const allIds = (d: Draft) =>
+  [...d.actors, ...d.markers, ...d.routes, ...d.shapes, ...d.alerts, ...d.chats].map((x) => x.id);
 
 const round = (n: number, places: number) => Number(n.toFixed(places));
 
@@ -136,17 +200,61 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
   const at = (seconds: number) => (forPreview ? seconds : formatOffset(seconds));
 
   const members: Record<string, string> = {};
-  for (const item of [...d.actors, ...d.markers]) if (item.side) members[item.id] = item.side;
+  for (const item of [...d.actors, ...d.markers, ...d.routes, ...d.shapes]) if (item.side) members[item.id] = item.side;
 
   const builder: Record<string, unknown> = {};
   if (d.anchor) builder.anchor = { lat: round(d.anchor.lat, 7), lon: round(d.anchor.lon, 7) };
   if (d.sides.length) builder.sides = d.sides.map((s) => ({ ...s }));
   if (Object.keys(members).length) builder.members = members;
+  const routePaths = Object.fromEntries(d.routes.filter((r) => r.fromPath).map((r) => [r.id, r.fromPath]));
+  if (Object.keys(routePaths).length) builder.routePaths = routePaths;
 
   // Write the oldest format that holds everything, so older Presenter apps can still play it.
+  const needs4 = d.routes.length + d.shapes.length + d.alerts.length + d.chats.length > 0;
   const needs3 = d.actors.some((a) => a.follow || a.path.points.some((p) => p.alt !== undefined || p.arrive !== undefined || p.orbit));
+  const until = (u: number | undefined) => (u !== undefined ? { until: at(u) } : {});
+  const remarks = (r: string | undefined) => (r ? { remarks: r } : {});
+  const timeline: { at: number; event: Record<string, unknown> }[] = [
+    ...d.markers.map((m) => ({
+      at: m.at,
+      event: { marker: { id: m.id, callsign: m.callsign, type: m.type, position: pos(m), ...remarks(m.remarks), ...until(m.until) } },
+    })),
+    ...d.routes.map((r) => ({
+      at: r.at,
+      event: {
+        route: {
+          id: r.id,
+          name: r.name,
+          points: r.points.map((p) => ({ ...pos(p), ...(p.name ? { name: p.name } : {}) })),
+          method: r.method,
+          direction: r.direction,
+          color: r.color,
+          ...remarks(r.remarks),
+          ...until(r.until),
+        },
+      },
+    })),
+    ...d.shapes.map((sh) => ({
+      at: sh.at,
+      event: {
+        shape: {
+          id: sh.id,
+          kind: sh.kind,
+          ...(sh.label ? { label: sh.label } : {}),
+          points: sh.points.map(pos),
+          ...(sh.kind === "circle" ? { radius: round(sh.radius ?? 100, 1) } : {}),
+          color: sh.color,
+          ...(sh.fill && sh.kind !== "line" ? { fill: sh.fill, opacity: round(sh.opacity, 2) } : {}),
+          ...remarks(sh.remarks),
+          ...until(sh.until),
+        },
+      },
+    })),
+    ...d.alerts.map((a) => ({ at: a.at, event: { alert: { id: a.id, actor: a.actor, kind: a.kind, ...until(a.until) } } })),
+    ...d.chats.map((c) => ({ at: c.at, event: { chat: { id: c.id, from: c.from, text: c.text } } })),
+  ];
   return {
-    version: needs3 ? SCENARIO_FORMAT : 2,
+    version: needs4 ? 4 : needs3 ? 3 : 2,
     name: d.name,
     ...(d.description.trim() ? { description: d.description.trim() } : {}),
     placement: forPreview ? "fixed" : d.placement,
@@ -174,19 +282,7 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
             },
           }),
     })),
-    timeline: [...d.markers]
-      .sort((x, y) => x.at - y.at)
-      .map((m) => ({
-        at: at(m.at),
-        marker: {
-          id: m.id,
-          callsign: m.callsign,
-          type: m.type,
-          position: pos(m),
-          ...(m.remarks ? { remarks: m.remarks } : {}),
-          ...(m.until !== undefined ? { until: at(m.until) } : {}),
-        },
-      })),
+    timeline: timeline.sort((x, y) => x.at - y.at).map((e) => ({ at: at(e.at), ...e.event })),
     cues: [...d.cues].sort((x, y) => x.at - y.at).map((c) => ({ name: c.name, at: at(c.at) })),
     ...(Object.keys(builder).length && !forPreview ? { builder } : {}),
   };
@@ -221,7 +317,8 @@ export function toYaml(d: Draft): string {
  * Anchor if it has one, otherwise around `fallbackAnchor` (such as the map's centre).
  */
 export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
-  const b = (s.builder ?? {}) as { anchor?: LatLon; sides?: Side[]; members?: Record<string, string> };
+  const b = (s.builder ?? {}) as { anchor?: LatLon; sides?: Side[]; members?: Record<string, string>; routePaths?: Record<string, string> };
+  const routePaths = b.routePaths ?? {};
   const anchor = s.placement === "relocatable" ? (isLatLon(b.anchor) ? b.anchor : fallbackAnchor) : isLatLon(b.anchor) ? b.anchor : null;
   const place = (p: Parameters<typeof resolve>[0]) => resolve(p, anchor ?? undefined);
   const members = b.members ?? {};
@@ -264,16 +361,59 @@ export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
             }),
       },
     })),
-    markers: s.timeline.map(({ at, marker }) => ({
-      id: marker.id,
-      callsign: marker.callsign,
-      type: marker.type,
-      ...(marker.remarks ? { remarks: marker.remarks } : {}),
-      ...place(marker.position),
-      at,
-      ...(marker.until !== undefined ? { until: marker.until } : {}),
-      ...(sideOf(marker.id) ? { side: sideOf(marker.id) } : {}),
-    })),
+    markers: s.timeline.flatMap((e) =>
+      "marker" in e
+        ? [{
+            id: e.marker.id,
+            callsign: e.marker.callsign,
+            type: e.marker.type,
+            ...(e.marker.remarks ? { remarks: e.marker.remarks } : {}),
+            ...place(e.marker.position),
+            at: e.at,
+            ...(e.marker.until !== undefined ? { until: e.marker.until } : {}),
+            ...(sideOf(e.marker.id) ? { side: sideOf(e.marker.id) } : {}),
+          }]
+        : [],
+    ),
+    routes: s.timeline.flatMap((e) =>
+      "route" in e
+        ? [{
+            id: e.route.id,
+            name: e.route.name,
+            points: e.route.points.map((p) => ({ ...place(p), ...(p.name ? { name: p.name } : {}) })),
+            method: e.route.method,
+            direction: e.route.direction,
+            color: e.route.color,
+            ...(e.route.remarks ? { remarks: e.route.remarks } : {}),
+            at: e.at,
+            ...(e.route.until !== undefined ? { until: e.route.until } : {}),
+            ...(sideOf(e.route.id) ? { side: sideOf(e.route.id) } : {}),
+            ...(typeof routePaths[e.route.id] === "string" ? { fromPath: routePaths[e.route.id] } : {}),
+          }]
+        : [],
+    ),
+    shapes: s.timeline.flatMap((e) =>
+      "shape" in e
+        ? [{
+            id: e.shape.id,
+            kind: e.shape.kind,
+            ...(e.shape.label ? { label: e.shape.label } : {}),
+            points: e.shape.points.map(place),
+            ...(e.shape.radius !== undefined ? { radius: e.shape.radius } : {}),
+            color: e.shape.color,
+            ...(e.shape.fill ? { fill: e.shape.fill } : {}),
+            opacity: e.shape.opacity,
+            ...(e.shape.remarks ? { remarks: e.shape.remarks } : {}),
+            at: e.at,
+            ...(e.shape.until !== undefined ? { until: e.shape.until } : {}),
+            ...(sideOf(e.shape.id) ? { side: sideOf(e.shape.id) } : {}),
+          }]
+        : [],
+    ),
+    alerts: s.timeline.flatMap((e) =>
+      "alert" in e ? [{ id: e.alert.id, actor: e.alert.actor, kind: e.alert.kind, at: e.at, ...(e.alert.until !== undefined ? { until: e.alert.until } : {}) }] : [],
+    ),
+    chats: s.timeline.flatMap((e) => ("chat" in e ? [{ id: e.chat.id, from: e.chat.from, text: e.chat.text, at: e.at }] : [])),
     cues: s.cues.map((c) => ({ id: randomId(), name: c.name, at: c.at })),
     sides,
     updated: Date.now(),

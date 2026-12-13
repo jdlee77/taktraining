@@ -2,7 +2,7 @@ import { parse } from "yaml";
 import { z } from "zod";
 
 /** The newest Scenario format this code understands. Older formats are still read. */
-export const SCENARIO_FORMAT = 3;
+export const SCENARIO_FORMAT = 4;
 
 /** A position relative to the Anchor, in metres east and north of it. */
 const Relative = z.object({ east: z.number(), north: z.number() }).strict();
@@ -121,6 +121,105 @@ const MarkerEvent = z
   })
   .strict();
 
+const Color = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'expected a colour such as "#ff0000"');
+
+export const ROUTE_METHODS = ["driving", "walking", "flying", "swimming", "watercraft"] as const;
+export const SHAPE_KINDS = ["circle", "rectangle", "polygon", "line"] as const;
+export const ALERT_KINDS = ["911", "ring-the-bell", "in-contact", "geofence-breached"] as const;
+
+/** A Route point; one with a name is a checkpoint TAK Clients list and announce. */
+const RoutePoint = z.union([Relative.extend({ name: z.string().optional() }).strict(), Absolute.extend({ name: z.string().optional() }).strict()]);
+
+/** Format 4: an ATAK Route Participants see in their route list and can navigate. */
+const RouteEvent = z
+  .object({
+    at: Offset,
+    route: z
+      .object({
+        id: Id,
+        name: z.string().min(1),
+        points: z.array(RoutePoint).min(2),
+        /** How TAK Clients navigate it. */
+        method: z.enum(ROUTE_METHODS).default("driving"),
+        direction: z.enum(["infil", "exfil"]).default("infil"),
+        color: Color.default("#ffffff"),
+        remarks: z.string().optional(),
+        until: Offset.optional(),
+      })
+      .strict(),
+  })
+  .strict();
+
+/** Format 4: a drawn Shape: a circle, rectangle, polygon or line. */
+const ShapeEvent = z
+  .object({
+    at: Offset,
+    shape: z
+      .object({
+        id: Id,
+        kind: z.enum(SHAPE_KINDS),
+        /** Shown on TAK Clients next to the Shape. */
+        label: z.string().optional(),
+        /** Circle: the centre. Rectangle: two opposite corners. Polygon: 3 or more corners. Line: 2 or more points. */
+        points: z.array(Position).min(1),
+        /** Circle only, in metres. */
+        radius: z.number().positive().optional(),
+        color: Color.default("#ff0000"),
+        /** Leave out for no fill. Lines have none. */
+        fill: Color.optional(),
+        /** How solid the fill is, 0 to 1. */
+        opacity: z.number().min(0).max(1).default(0.25),
+        remarks: z.string().optional(),
+        until: Offset.optional(),
+      })
+      .strict()
+      .superRefine((sh, ctx) => {
+        const need = { circle: 1, rectangle: 2, polygon: 3, line: 2 }[sh.kind];
+        if (sh.kind === "circle" || sh.kind === "rectangle" ? sh.points.length !== need : sh.points.length < need) {
+          const what = { circle: "one point, its centre", rectangle: "two opposite corners", polygon: "at least 3 corners", line: "at least 2 points" }[sh.kind];
+          ctx.addIssue({ code: "custom", path: ["points"], message: `a ${sh.kind} needs ${what}` });
+        }
+        if ((sh.kind === "circle") !== (sh.radius !== undefined)) {
+          ctx.addIssue({ code: "custom", path: ["radius"], message: sh.kind === "circle" ? "a circle needs a radius" : "only circles have a radius" });
+        }
+      }),
+  })
+  .strict();
+
+/** Format 4: an emergency an Actor sends out, until it's cancelled. */
+const AlertEvent = z
+  .object({
+    at: Offset,
+    alert: z
+      .object({
+        id: Id,
+        /** The Actor in trouble: the alert shows where it is. */
+        actor: Id,
+        kind: z.enum(ALERT_KINDS).default("911"),
+        /** When the alert is cancelled. */
+        until: Offset.optional(),
+      })
+      .strict(),
+  })
+  .strict();
+
+/** Format 4: a GeoChat message from an Actor, to the Data Sync's subscribers. */
+const ChatEvent = z
+  .object({
+    at: Offset,
+    chat: z
+      .object({
+        id: Id,
+        /** The Actor who sends it. */
+        from: Id,
+        text: z.string().min(1),
+      })
+      .strict(),
+  })
+  .strict();
+
+const TimelineEvent = z.union([MarkerEvent, RouteEvent, ShapeEvent, AlertEvent, ChatEvent]);
+
 /** A named point in the timeline the Presenter can jump forward to. */
 const Cue = z.object({ name: z.string().min(1), at: Offset }).strict();
 
@@ -131,7 +230,7 @@ const ScenarioFile = z
     description: z.string().optional(),
     placement: z.enum(["relocatable", "fixed"]),
     actors: z.array(Actor).default([]),
-    timeline: z.array(MarkerEvent).default([]),
+    timeline: z.array(TimelineEvent).default([]),
     cues: z.array(Cue).default([]),
     /** The Scenario Builder's own settings (Sides, design Anchor). Ignored when playing. */
     builder: z.record(z.string(), z.unknown()).optional(),
@@ -182,10 +281,19 @@ const ScenarioFile = z
       }
     };
     s.actors.forEach((a, i) => a.path.points.forEach((w, j) => check(w, ["actors", i, "path", "points", j])));
+    const actorIds = new Set(s.actors.map((a) => a.id));
     s.timeline.forEach((e, i) => {
-      check(e.marker.position, ["timeline", i, "marker", "position"]);
-      if (e.marker.until !== undefined && e.marker.until <= e.at) {
-        ctx.addIssue({ code: "custom", path: ["timeline", i, "marker", "until"], message: "a marker must be removed after it appears" });
+      const at = ["timeline", i, kindOf(e)];
+      if ("marker" in e) check(e.marker.position, [...at, "position"]);
+      if ("route" in e) e.route.points.forEach((p, j) => check(p, [...at, "points", j]));
+      if ("shape" in e) e.shape.points.forEach((p, j) => check(p, [...at, "points", j]));
+      const until = untilOf(e);
+      if (until !== undefined && until <= e.at) {
+        ctx.addIssue({ code: "custom", path: [...at, "until"], message: `a ${kindOf(e)} must be ${"alert" in e ? "cancelled" : "removed"} after it ${"alert" in e ? "starts" : "appears"}` });
+      }
+      const actor = "alert" in e ? e.alert.actor : "chat" in e ? e.chat.from : undefined;
+      if (actor !== undefined && !actorIds.has(actor)) {
+        ctx.addIssue({ code: "custom", path: [...at, "alert" in e ? "actor" : "from"], message: `there's no Actor "${actor}"` });
       }
     });
 
@@ -195,7 +303,7 @@ const ScenarioFile = z
       ctx.addIssue({ code: "custom", path: ["cues"], message: `duplicate Cue names: ${[...new Set(dupeCues)].join(", ")}` });
     }
 
-    const ids = [...s.actors.map((a) => a.id), ...s.timeline.map((e) => e.marker.id)];
+    const ids = [...s.actors.map((a) => a.id), ...s.timeline.map(idOf)];
     const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
     if (dupes.length) {
       ctx.addIssue({ code: "custom", path: [], message: `duplicate ids: ${[...new Set(dupes)].join(", ")}` });
@@ -206,7 +314,30 @@ export type Scenario = z.output<typeof ScenarioFile>;
 export type Actor = Scenario["actors"][number];
 export type PathPoint = Actor["path"]["points"][number];
 export type PathEnd = (typeof PATH_ENDS)[number];
-export type MarkerEvent = Scenario["timeline"][number];
+export type TimelineEvent = Scenario["timeline"][number];
+export type MarkerEvent = Extract<TimelineEvent, { marker: unknown }>;
+export type RouteEvent = Extract<TimelineEvent, { route: unknown }>;
+export type ShapeEvent = Extract<TimelineEvent, { shape: unknown }>;
+export type AlertEvent = Extract<TimelineEvent, { alert: unknown }>;
+export type ChatEvent = Extract<TimelineEvent, { chat: unknown }>;
+export type EventKind = "marker" | "route" | "shape" | "alert" | "chat";
+export type RouteMethod = (typeof ROUTE_METHODS)[number];
+export type ShapeKind = (typeof SHAPE_KINDS)[number];
+export type AlertKind = (typeof ALERT_KINDS)[number];
+
+type AnyEvent = { at: number } & ({ marker: { id: string; until?: number } } | { route: { id: string; until?: number } } | { shape: { id: string; until?: number } } | { alert: { id: string; until?: number } } | { chat: { id: string } });
+
+export function kindOf(e: AnyEvent): EventKind {
+  return "marker" in e ? "marker" : "route" in e ? "route" : "shape" in e ? "shape" : "alert" in e ? "alert" : "chat";
+}
+
+function itemOf(e: AnyEvent): { id: string; until?: number } {
+  return "marker" in e ? e.marker : "route" in e ? e.route : "shape" in e ? e.shape : "alert" in e ? e.alert : e.chat;
+}
+
+export const idOf = (e: AnyEvent): string => itemOf(e).id;
+/** When a Lasting Event's item goes away again (removed, or an alert cancelled). Chat Messages have none. */
+export const untilOf = (e: AnyEvent): number | undefined => itemOf(e).until;
 export type Cue = Scenario["cues"][number];
 export type Position = z.infer<typeof Position>;
 export type LatLon = z.infer<typeof Absolute>;

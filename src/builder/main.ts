@@ -1,13 +1,16 @@
 /** The Scenario Builder: where an Author builds, previews and checks a Scenario, then exports it as a zip. */
 import L from "leaflet";
-import { planPath, scenarioDuration, type PathPlan } from "../geo.ts";
-import { formatOffset, parseOffset, parseScenario, PATH_ENDS, TEAM_COLORS, TEAM_ROLES, type LatLon, type PathEnd, type Scenario } from "../scenario.ts";
+import { destination, distance, planPath, scenarioDuration, type PathPlan } from "../geo.ts";
+import {
+  ALERT_KINDS, formatOffset, parseOffset, parseScenario, PATH_ENDS, ROUTE_METHODS, TEAM_COLORS, TEAM_ROLES,
+  type AlertKind, type LatLon, type PathEnd, type RouteMethod, type Scenario, type ShapeKind,
+} from "../scenario.ts";
 import { snapshotAt } from "../snapshot.ts";
 import { readScenarioZip, writeScenarioZip } from "../zip.ts";
 import sampleYaml from "../../scenarios/convoy-demo/scenario.yaml";
 import {
   allIds, folderName, fromScenario, newDraft, randomId, toPreviewScenario, toYaml, uniqueId,
-  type Draft, type DraftActor, type DraftMarker, type DraftOrbit, type DraftPoint,
+  type Draft, type DraftActor, type DraftAlert, type DraftChat, type DraftMarker, type DraftOrbit, type DraftPoint, type DraftRoute, type DraftShape,
 } from "./draft.ts";
 import { History } from "./history.ts";
 import { NOT_YET, PUBLIC_SAFETY, searchPublicSafety } from "./public-safety.ts";
@@ -37,6 +40,8 @@ function h<K extends keyof HTMLElementTagNameMap>(
     if (key === "class") el.className = String(value);
     else if (key === "dataset") Object.assign(el.dataset, value);
     else if (key.startsWith("on") && typeof value === "function") el.addEventListener(key.slice(2), value as EventListener);
+    // A textarea shows its value property, not a value attribute.
+    else if (key === "value" && el instanceof HTMLTextAreaElement) el.value = String(value);
     else if (key in el && typeof value !== "string") (el as unknown as Record<string, unknown>)[key] = value;
     else el.setAttribute(key, value === true ? "" : String(value));
   }
@@ -67,7 +72,10 @@ function readTime(text: string): number | null {
 
 // ---- State ----------------------------------------------------------------
 
-type Selection = { kind: "actor" | "marker" | "cue"; id: string } | null;
+type ItemKind = "actor" | "marker" | "route" | "shape" | "alert" | "chat";
+type Selection = { kind: ItemKind | "cue"; id: string } | null;
+const LISTS = { actor: "actors", marker: "markers", route: "routes", shape: "shapes", alert: "alerts", chat: "chats" } as const;
+const ITEM_KINDS = Object.keys(LISTS) as ItemKind[];
 type Tool = "select" | "draw" | "tap" | "marker" | "anchor";
 
 let settings = loadSettings();
@@ -131,7 +139,7 @@ function startOf(id: string): LatLon | undefined {
 const selectedActor = () => (selection?.kind === "actor" ? actorById(selection.id) : undefined);
 const sideColor = (sideId?: string) => draft.sides.find((s) => s.id === sideId)?.color;
 const itemColor = (item: { side?: string; type: string }) => sideColor(item.side) ?? colorForType(item.type);
-const shownBySide = (item: { side?: string }) =>
+const shownBySide = (item: { side?: string }): boolean =>
   sideFilter === "all" || (sideFilter === "none" ? !item.side : item.side === sideFilter);
 
 function unitFor(type: string): SpeedUnit {
@@ -141,16 +149,26 @@ function unitFor(type: string): SpeedUnit {
 function select(sel: Selection, { showEditor = true, pan = false } = {}) {
   if (sel?.kind !== selection?.kind || sel?.id !== selection?.id) selectedPoint = null;
   selection = sel;
-  if (tool !== "select" && !(sel?.kind === "actor" && (tool === "draw" || tool === "tap"))) setTool("select");
+  if (tool !== "select" && !((tool === "draw" || tool === "tap") && pointTarget(sel))) setTool("select");
   if (showEditor && sel) showTab("selected");
   refresh();
   if (pan && sel) {
-    const p = sel.kind === "actor" ? startOf(sel.id) : sel.kind === "marker" ? markerById(sel.id) : undefined;
+    const p =
+      sel.kind === "actor" ? startOf(sel.id)
+      : sel.kind === "marker" ? markerById(sel.id)
+      : sel.kind === "route" ? routeById(sel.id)?.points[0]
+      : sel.kind === "shape" ? shapeById(sel.id)?.points[0]
+      : sel.kind === "alert" ? startOf(draft.alerts.find((x) => x.id === sel.id)?.actor ?? "")
+      : sel.kind === "chat" ? startOf(draft.chats.find((x) => x.id === sel.id)?.from ?? "")
+      : undefined;
     if (p && !map.getBounds().contains([p.lat, p.lon])) map.panTo([p.lat, p.lon]);
     if (sel.kind === "cue") {
       const cue = draft.cues.find((c) => c.id === sel.id);
       if (cue) setPlayhead(cue.at);
     }
+    // Alerts and Chat Messages only show at their time.
+    const timedItem = sel.kind === "alert" ? draft.alerts.find((x) => x.id === sel.id) : sel.kind === "chat" ? draft.chats.find((x) => x.id === sel.id) : undefined;
+    if (timedItem) setPlayhead(timedItem.at);
   }
 }
 
@@ -175,10 +193,22 @@ function refresh() {
 }
 
 function selectionExists(sel: NonNullable<Selection>) {
-  if (sel.kind === "actor") return !!actorById(sel.id);
-  if (sel.kind === "marker") return !!markerById(sel.id);
-  return draft.cues.some((c) => c.id === sel.id);
+  if (sel.kind === "cue") return draft.cues.some((c) => c.id === sel.id);
+  return !!findItem(sel.kind, sel.id);
 }
+
+function findItem(kind: ItemKind, id: string): { id: string } | undefined {
+  return (draft[LISTS[kind]] as { id: string }[]).find((x) => x.id === id);
+}
+
+/** Which kind of item has this id. */
+function kindOfId(id: string): ItemKind | "cue" | undefined {
+  if (draft.cues.some((c) => c.id === id)) return "cue";
+  return ITEM_KINDS.find((k) => findItem(k, id));
+}
+
+const routeById = (id: string) => draft.routes.find((r) => r.id === id);
+const shapeById = (id: string) => draft.shapes.find((x) => x.id === id);
 
 function duration(): number {
   return preview ? scenarioDuration(preview) : 0;
@@ -382,8 +412,37 @@ function renderItems() {
       h("div", {}, h("div", {}, item.callsign || "(no callsign)"), h("div", { class: "meta" }, meta)),
       item.side ? h("span", { class: "side-dot", style: `background:${sideColor(item.side)}`, title: draft.sides.find((s) => s.id === item.side)?.name }) : null,
     );
+  const glyphRow = (kind: ItemKind, id: string, glyph: string, color: string, title: string, meta: string, side?: string) =>
+    h(
+      "li",
+      { "aria-selected": String(selection?.kind === kind && selection.id === id), onclick: () => select({ kind, id }, { pan: true }) },
+      h("span", { class: "item-glyph", style: `color:${color}` }, glyph),
+      h("div", {}, h("div", {}, title), h("div", { class: "meta" }, meta)),
+      side ? h("span", { class: "side-dot", style: `background:${sideColor(side)}`, title: draft.sides.find((s) => s.id === side)?.name }) : null,
+    );
+  const span = (x: { at: number; until?: number }) => `${fmt(x.at)}${x.until !== undefined ? ` to ${fmt(x.until)}` : ""}`;
+  const actorShown = (id: string) => {
+    const a = actorById(id);
+    return !a || shownBySide(a);
+  };
   const actors = draft.actors.filter(shownBySide);
   const markers = draft.markers.filter(shownBySide);
+  const routes = draft.routes.filter(shownBySide);
+  const shapes = draft.shapes.filter(shownBySide);
+  const alerts = draft.alerts.filter((x) => actorShown(x.actor));
+  const chats = draft.chats.filter((x) => actorShown(x.from));
+  const group = (name: string, n: number) => (n ? h("li", { class: "item-group" }, `${name} (${n})`) : null);
+  const callsignOf = (id: string) => actorById(id)?.callsign ?? "(deleted Actor)";
+  const rest = [
+    group("Routes", routes.length),
+    ...routes.map((r) => glyphRow("route", r.id, "⤳", r.color, r.name || "(no name)", `${ROUTE_METHOD_NAMES[r.method]} · ${r.points.length} points · ${span(r)}`, r.side)),
+    group("Shapes", shapes.length),
+    ...shapes.map((x) => glyphRow("shape", x.id, { circle: "◯", rectangle: "▭", polygon: "⬠", line: "╱" }[x.kind], x.color, x.label || SHAPE_NAMES[x.kind], `${SHAPE_NAMES[x.kind]} · ${span(x)}`, x.side)),
+    group("Alerts", alerts.length),
+    ...alerts.map((x) => glyphRow("alert", x.id, "🚨", "#ff3b30", `${callsignOf(x.actor)}: ${ALERT_NAMES[x.kind]}`, x.until !== undefined ? `${fmt(x.at)}, cancelled ${fmt(x.until)}` : `from ${fmt(x.at)}`)),
+    group("Chat Messages", chats.length),
+    ...[...chats].sort((x, y) => x.at - y.at).map((x) => glyphRow("chat", x.id, "💬", "#ccc", `${callsignOf(x.from)}: ${x.text || "(empty)"}`, fmt(x.at))),
+  ].filter((x): x is HTMLLIElement => !!x);
   $("items").replaceChildren(
     h("li", { class: "item-group" }, `Actors (${actors.length})`),
     ...actors.map((a) => row("actor", a, `${findSymbol(a.type)?.name ?? describeType(a.type)} · ${a.follow
@@ -391,6 +450,7 @@ function renderItems() {
       : `appears ${fmt(a.appear)} · ${a.path.points.length} waypoint${a.path.points.length === 1 ? "" : "s"}`}`)),
     h("li", { class: "item-group" }, `Markers (${markers.length})`),
     ...markers.map((m) => row("marker", m, `${describeType(m.type)} · ${fmt(m.at)}${m.until !== undefined ? ` to ${fmt(m.until)}` : ""}`)),
+    ...rest,
   );
 }
 
@@ -423,6 +483,12 @@ $("add-actor").addEventListener("click", () =>
     setTool("draw");
   }),
 );
+
+$("add-route").addEventListener("click", addRoute);
+$("add-shape").addEventListener("click", () => ($("shape-kinds").hidden = !$("shape-kinds").hidden));
+for (const b of document.querySelectorAll<HTMLButtonElement>("#shape-kinds button")) b.addEventListener("click", () => addShape(b.dataset.kind as ShapeKind));
+$("add-alert").addEventListener("click", () => addAlert());
+$("add-chat").addEventListener("click", () => addChat());
 
 $("add-marker").addEventListener("click", () => {
   selection = null;
@@ -478,15 +544,19 @@ function drawEditor() {
   const parts =
     selection.kind === "actor" ? actorEditor(actorById(selection.id)!)
     : selection.kind === "marker" ? markerEditor(markerById(selection.id)!)
+    : selection.kind === "route" ? routeEditor(routeById(selection.id)!)
+    : selection.kind === "shape" ? shapeEditor(shapeById(selection.id)!)
+    : selection.kind === "alert" ? alertEditor(draft.alerts.find((x) => x.id === selection!.id)!)
+    : selection.kind === "chat" ? chatEditor(draft.chats.find((x) => x.id === selection!.id)!)
     : cueEditor(selection.id);
   editor.replaceChildren(...parts.filter((p): p is Node => p instanceof Node));
   if (focusedKey) editor.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`)?.focus();
 }
 
-/** Change one Actor or marker. */
-function changeItem<T extends DraftActor | DraftMarker>(kind: "actor" | "marker", id: string, mutate: (item: T) => void) {
+/** Change one item of the draft. */
+function changeItem<T = DraftActor | DraftMarker>(kind: ItemKind, id: string, mutate: (item: T) => void) {
   change((d) => {
-    const item = (kind === "actor" ? d.actors : d.markers).find((x) => x.id === id) as T | undefined;
+    const item = (d[LISTS[kind]] as { id: string }[]).find((x) => x.id === id) as T | undefined;
     if (item) mutate(item);
   });
 }
@@ -629,7 +699,7 @@ function actorEditor(a: DraftActor): Child[] {
       })),
       h("p", { class: "muted" }, `About ${Math.round(a.follow.delay * speed)} m behind ${leader?.callsign ?? "its leader"} at the start. It drives the same Path, waits where its leader waits, and appears ${fmt(a.follow.delay)} after it.`),
     );
-    return [identity, movement, actionsSection("actor", a.id)];
+    return [identity, movement, actorMessages(a), actionsSection("actor", a.id)];
   }
 
   const arrivals = arrivalTimes(a.id);
@@ -682,6 +752,9 @@ function actorEditor(a: DraftActor): Child[] {
         onclick: () => changeItem<DraftActor>("actor", a.id, (x) => (x.path.points = [])),
       }, "Clear Path"),
     ),
+    a.path.points.length > 1
+      ? h("button", { class: "secondary", onclick: () => routeFromPath(a) }, "Make a Route from this Path")
+      : null,
     h("label", { class: "field" }, `Drawing detail: waypoints within ${Math.round(toleranceFor(a))} m of your stroke`,
       h("input", {
         type: "range",
@@ -709,6 +782,7 @@ function actorEditor(a: DraftActor): Child[] {
   const parts: Child[] = [identity, movement, path];
   if (selectedPoint !== null && a.path.points[selectedPoint]) parts.push(pointEditor(a, selectedPoint, arrivals[selectedPoint]));
   if (a.path.points.length > 1) parts.push(convoyTool(a));
+  parts.push(actorMessages(a));
   parts.push(actionsSection("actor", a.id));
   return parts;
 }
@@ -802,7 +876,7 @@ function pointEditor(a: DraftActor, i: number, arrival: number | undefined): HTM
       class: "secondary danger",
       onclick: () => {
         selectedPoint = null;
-        deletePoint(a.id, i);
+        deletePoint({ kind: "actor", id: a.id }, i);
       },
     }, "Delete waypoint"),
   );
@@ -871,7 +945,14 @@ function actionsSection(kind: "actor", id: string): HTMLElement {
       class: "secondary danger",
       onclick: () => {
         if (followers.length && !confirm(`${followers.map((f) => f.callsign).join(", ")} follow${followers.length === 1 ? "s" : ""} this Actor. Delete ${followers.length === 1 ? "it" : "them"} too?`)) return;
-        change((d) => (d.actors = d.actors.filter((x) => x.id !== id && x.follow?.actor !== id)));
+        const gone = new Set(draft.actors.filter((x) => x.id === id || x.follow?.actor === id).map((x) => x.id));
+        change((d) => {
+          d.actors = d.actors.filter((x) => !gone.has(x.id));
+          // Its alerts and Chat Messages go too; Routes made from its Path stay.
+          d.alerts = d.alerts.filter((x) => !gone.has(x.actor));
+          d.chats = d.chats.filter((x) => !gone.has(x.from));
+          for (const r of d.routes) if (r.fromPath && gone.has(r.fromPath)) delete r.fromPath;
+        });
       },
     }, "Delete Actor"),
   ));
@@ -931,21 +1012,391 @@ function cueEditor(id: string): Child[] {
   ];
 }
 
-function duplicate(kind: "actor" | "marker", id: string) {
-  const original = kind === "actor" ? actorById(id) : markerById(id);
+function duplicate(kind: "actor" | "marker" | "route" | "shape", id: string) {
+  const original = findItem(kind, id);
   if (!original) return;
-  const copy = structuredClone(original);
-  copy.callsign = `${original.callsign} COPY`;
-  copy.id = uniqueId(copy.callsign, allIds(draft));
+  const copy = structuredClone(original) as DraftActor & DraftMarker & DraftRoute & DraftShape;
+  if (kind === "actor" || kind === "marker") copy.callsign = `${copy.callsign} COPY`;
+  if (kind === "route") copy.name = `${copy.name} copy`;
+  if (kind === "shape" && copy.label) copy.label = `${copy.label} copy`;
+  copy.id = uniqueId(kind === "route" ? copy.name : kind === "shape" ? `${copy.kind} copy` : copy.callsign, allIds(draft));
   // A little to the north-east, so the copy can be seen.
   const shift = (p: LatLon) => {
     p.lat += 0.0005;
     p.lon += 0.0005;
   };
-  if (kind === "actor") (copy as DraftActor).path.points.forEach(shift);
-  else shift(copy as DraftMarker);
-  change((d) => (kind === "actor" ? d.actors.push(copy as DraftActor) : d.markers.push(copy as DraftMarker)));
+  if (kind === "actor") copy.path.points.forEach(shift);
+  else if (kind === "marker") shift(copy);
+  else {
+    copy.points.forEach(shift);
+    delete copy.fromPath;
+  }
+  change((d) => (d[LISTS[kind]] as unknown[]).push(copy));
   select({ kind, id: copy.id });
+}
+
+// ---- Routes, Shapes, alerts and Chat Messages -------------------------------------
+
+const ROUTE_METHOD_NAMES: Record<RouteMethod, string> = {
+  driving: "Driving", walking: "Walking", flying: "Flying", swimming: "Swimming", watercraft: "Watercraft",
+};
+const SHAPE_NAMES: Record<ShapeKind, string> = { circle: "Circle", rectangle: "Rectangle", polygon: "Polygon", line: "Line" };
+const ALERT_NAMES: Record<AlertKind, string> = {
+  "911": "911 Alert", "ring-the-bell": "Ring The Bell", "in-contact": "In Contact", "geofence-breached": "Geo-fence Breached",
+};
+const sideOfAuthor = () => (sideFilter !== "all" && sideFilter !== "none" ? { side: sideFilter } : {});
+
+/** Appear and remove times for a Route or Shape. */
+function spanFields(kind: "route" | "shape", item: { id: string; at: number; until?: number }): HTMLElement {
+  return h("div", { class: "row" },
+    h("label", { class: "field" }, "Appears at", timeInput(item.at, "at", (t) => changeItem<{ at: number }>(kind, item.id, (x) => (x.at = Math.max(0, t))))),
+    h("label", { class: "field" }, "Removed at", timeInput(item.until, "until", (t) => changeItem<{ until?: number }>(kind, item.id, (x) => {
+      if (Number.isNaN(t)) delete x.until;
+      else x.until = t;
+    }), { optional: true, placeholder: "stays" })),
+  );
+}
+
+function sideField(kind: "route" | "shape", item: { id: string; side?: string }): HTMLElement {
+  return h("label", { class: "field" }, "Side", h("select", {
+    dataset: { key: "side" },
+    onchange: (e: Event) => changeItem<{ side?: string }>(kind, item.id, (x) => {
+      const v = (e.target as HTMLSelectElement).value;
+      if (v) x.side = v;
+      else delete x.side;
+    }),
+  }, h("option", { value: "" }, "None"), ...draft.sides.map((s) => h("option", { value: s.id, selected: item.side === s.id }, s.name))));
+}
+
+function remarksField(kind: "route" | "shape", item: { id: string; remarks?: string }): HTMLElement {
+  return h("label", { class: "field" }, "Remarks (shown on TAK Clients)", h("textarea", {
+    rows: 2,
+    dataset: { key: "remarks" },
+    value: item.remarks ?? "",
+    onchange: (e: Event) => changeItem<{ remarks?: string }>(kind, item.id, (x) => {
+      const v = (e.target as HTMLTextAreaElement).value.trim();
+      if (v) x.remarks = v;
+      else delete x.remarks;
+    }),
+  }));
+}
+
+function pointTools(count: number, clear: () => void): HTMLElement {
+  return h("div", { class: "row" },
+    h("button", { class: "secondary", "aria-pressed": String(tool === "draw"), onclick: () => setTool(tool === "draw" ? "select" : "draw") }, "Draw"),
+    h("button", { class: "secondary", "aria-pressed": String(tool === "tap"), onclick: () => setTool(tool === "tap" ? "select" : "tap") }, "Tap points"),
+    h("button", { class: "secondary danger", disabled: !count, onclick: clear }, "Clear"),
+  );
+}
+
+function deleteButton(label: string, remove: (d: Draft) => void): HTMLElement {
+  return h("button", { class: "secondary danger", onclick: () => change(remove) }, label);
+}
+
+/** A Route's points as they'd be copied from an Actor's Path now. */
+function pathPointsFor(actorId: string): LatLon[] {
+  const own = actorById(actorId);
+  const source = own?.follow ? actorById(own.follow.actor) : own;
+  return (source?.path.points ?? []).map((p) => ({ lat: p.lat, lon: p.lon }));
+}
+
+/** Make a Route Participants can see from an Actor's Path. */
+function routeFromPath(a: DraftActor) {
+  const pts = pathPointsFor(a.id);
+  if (pts.length < 2) return toast(`${a.callsign} needs a Path of 2 or more waypoints first.`, true);
+  const dim = parseCotType(a.type)?.dimension;
+  const id = uniqueId(`route-${a.callsign}`, allIds(draft));
+  const appear = previewActor(a.id)?.appear ?? a.appear;
+  change((d) =>
+    d.routes.push({
+      id,
+      name: `${a.callsign} route`,
+      points: pts.map((p, i) => ({ ...p, ...(i === 0 ? { name: "SP" } : i === pts.length - 1 ? { name: "RP" } : {}) })),
+      method: dim === "A" ? "flying" : dim === "S" || dim === "U" ? "watercraft" : a.team || /UCI|UCR/.test(a.type.replace(/-/g, "")) ? "walking" : "driving",
+      direction: "infil",
+      color: itemColor(a),
+      at: appear,
+      ...(a.side ? { side: a.side } : {}),
+      fromPath: a.id,
+    }),
+  );
+  select({ kind: "route", id });
+  toast(`Made a Route from ${a.callsign}'s Path. Name the waypoints that should be checkpoints.`);
+}
+
+function routeEditor(r: DraftRoute): Child[] {
+  const source = r.fromPath ? actorById(r.fromPath) : undefined;
+  const sourcePts = r.fromPath ? pathPointsFor(r.fromPath) : [];
+  const matches = sourcePts.length === r.points.length && sourcePts.every((p, i) => Math.abs(p.lat - r.points[i].lat) < 1e-6 && Math.abs(p.lon - r.points[i].lon) < 1e-6);
+  const last = r.points.length - 1;
+  return [
+    h("section", {}, h("h2", {}, "Route"),
+      h("label", { class: "field" }, "Name", h("input", {
+        value: r.name,
+        dataset: { key: "name" },
+        onchange: (e: Event) => changeItem<DraftRoute>("route", r.id, (x) => (x.name = (e.target as HTMLInputElement).value.trim())),
+      })),
+      h("div", { class: "row" },
+        h("label", { class: "field" }, "Travel by", h("select", {
+          dataset: { key: "method" },
+          onchange: (e: Event) => changeItem<DraftRoute>("route", r.id, (x) => (x.method = (e.target as HTMLSelectElement).value as RouteMethod)),
+        }, ...ROUTE_METHODS.map((m) => h("option", { value: m, selected: r.method === m }, ROUTE_METHOD_NAMES[m])))),
+        h("label", { class: "field" }, "Direction", h("select", {
+          dataset: { key: "direction" },
+          onchange: (e: Event) => changeItem<DraftRoute>("route", r.id, (x) => (x.direction = (e.target as HTMLSelectElement).value as "infil" | "exfil")),
+        }, h("option", { value: "infil", selected: r.direction === "infil" }, "Infil"), h("option", { value: "exfil", selected: r.direction === "exfil" }, "Exfil"))),
+        h("label", { class: "field" }, "Colour", h("input", {
+          type: "color",
+          value: r.color,
+          dataset: { key: "color" },
+          onchange: (e: Event) => changeItem<DraftRoute>("route", r.id, (x) => (x.color = (e.target as HTMLInputElement).value)),
+        })),
+      ),
+      sideField("route", r),
+      remarksField("route", r),
+      h("p", { class: "muted" }, "Participants find it in their Routes list and can navigate it."),
+    ),
+    h("section", {}, h("h2", {}, "Timing"), spanFields("route", r)),
+    h("section", {}, h("h2", {}, "Points"),
+      source
+        ? h("p", { class: matches ? "muted" : "warn-text" }, matches
+            ? `Made from ${source.callsign}'s Path.`
+            : `Made from ${source.callsign}'s Path, which has changed since.`,
+            !matches ? h("button", {
+              class: "secondary small",
+              onclick: () => changeItem<DraftRoute>("route", r.id, (x) => {
+                const names = new Map(x.points.map((p, i) => [i, p.name]));
+                x.points = sourcePts.map((p, i) => ({ ...p, ...(names.get(i) ? { name: names.get(i) } : {}) }));
+              }),
+            }, "Copy the Path again") : null)
+        : null,
+      pointTools(r.points.length, () => changeItem<DraftRoute>("route", r.id, (x) => (x.points = []))),
+      r.points.length
+        ? h("table", { class: "points" },
+            h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, "Checkpoint name"), h("th", {}, ""))),
+            h("tbody", {}, ...r.points.map((p, i) =>
+              h("tr", { class: selectedPoint === i ? "current" : "" },
+                h("td", { class: "num" }, i + 1),
+                h("td", {}, h("input", {
+                  value: p.name ?? "",
+                  placeholder: i === 0 ? "Start" : i === last ? "End" : "not a checkpoint",
+                  dataset: { key: `cp-${i}` },
+                  onchange: (e: Event) => changeItem<DraftRoute>("route", r.id, (x) => {
+                    const v = (e.target as HTMLInputElement).value.trim();
+                    if (v) x.points[i].name = v;
+                    else delete x.points[i].name;
+                  }),
+                })),
+                h("td", {}, h("button", { class: "secondary small", title: "Delete this point", onclick: () => deletePoint({ kind: "route", id: r.id }, i) }, "✕")),
+              ),
+            )),
+          )
+        : h("p", { class: "muted" }, "No points yet. Draw the Route on the map, or use Tap points."),
+      r.points.length ? h("p", { class: "muted" }, "Named points are checkpoints TAK Clients list and announce; the start and end always are. Drag points on the map; tap the Route to add one.") : null,
+    ),
+    h("section", {}, h("div", { class: "row" },
+      h("button", { class: "secondary", onclick: () => duplicate("route", r.id) }, "Duplicate"),
+      deleteButton("Delete Route", (d) => (d.routes = d.routes.filter((x) => x.id !== r.id))),
+    )),
+  ];
+}
+
+function shapeEditor(sh: DraftShape): Child[] {
+  const set = (mutate: (x: DraftShape) => void) => changeItem<DraftShape>("shape", sh.id, mutate);
+  const fillable = sh.kind !== "line";
+  return [
+    h("section", {}, h("h2", {}, SHAPE_NAMES[sh.kind]),
+      h("label", { class: "field" }, "Label (shown on TAK Clients)", h("input", {
+        value: sh.label ?? "",
+        dataset: { key: "label" },
+        placeholder: "e.g. Hot zone, Phase line Red",
+        onchange: (e: Event) => set((x) => {
+          const v = (e.target as HTMLInputElement).value.trim();
+          if (v) x.label = v;
+          else delete x.label;
+        }),
+      })),
+      sh.kind === "polygon" || sh.kind === "line"
+        ? h("label", { class: "field" }, "Kind", h("select", {
+            dataset: { key: "kind" },
+            onchange: (e: Event) => set((x) => (x.kind = (e.target as HTMLSelectElement).value as ShapeKind)),
+          }, h("option", { value: "polygon", selected: sh.kind === "polygon" }, "Polygon (closed)"), h("option", { value: "line", selected: sh.kind === "line" }, "Line (open)")))
+        : null,
+      sh.kind === "circle"
+        ? h("label", { class: "field" }, "Radius (m)", h("input", {
+            value: String(Math.round(sh.radius ?? 100)),
+            inputmode: "numeric",
+            dataset: { key: "radius" },
+            onchange: (e: Event) => {
+              const n = Number((e.target as HTMLInputElement).value);
+              if (!(n > 0)) return toast("The radius must be more than 0.", true);
+              set((x) => (x.radius = n));
+            },
+          }))
+        : null,
+      h("div", { class: "row" },
+        h("label", { class: "field" }, "Line colour", h("input", { type: "color", value: sh.color, dataset: { key: "color" }, onchange: (e: Event) => set((x) => (x.color = (e.target as HTMLInputElement).value)) })),
+        fillable
+          ? h("label", { class: "field" }, "Fill", h("input", {
+              type: "color",
+              value: sh.fill ?? sh.color,
+              disabled: !sh.fill,
+              dataset: { key: "fill" },
+              onchange: (e: Event) => set((x) => (x.fill = (e.target as HTMLInputElement).value)),
+            }))
+          : null,
+      ),
+      fillable
+        ? h("label", { class: "radio" }, h("input", {
+            type: "checkbox",
+            checked: !!sh.fill,
+            dataset: { key: "filled" },
+            onchange: (e: Event) => set((x) => {
+              if ((e.target as HTMLInputElement).checked) x.fill = x.color;
+              else delete x.fill;
+            }),
+          }), h("span", {}, "Filled"))
+        : null,
+      fillable && sh.fill
+        ? h("label", { class: "field" }, `Fill opacity: ${Math.round(sh.opacity * 100)}%`, h("input", {
+            type: "range", min: "0.05", max: "0.9", step: "0.05", value: String(sh.opacity), dataset: { key: "opacity" },
+            onchange: (e: Event) => set((x) => (x.opacity = Number((e.target as HTMLInputElement).value))),
+          }))
+        : null,
+      sideField("shape", sh),
+      remarksField("shape", sh),
+    ),
+    h("section", {}, h("h2", {}, "Timing"), spanFields("shape", sh)),
+    h("section", {}, h("h2", {}, "On the map"),
+      pointTools(sh.points.length, () => set((x) => (x.points = []))),
+      h("p", { class: "muted" }, {
+        circle: "Draw round the area, or from its centre outwards. Or tap its centre. Drag the centre or the edge handle to adjust.",
+        rectangle: "Draw round the area, or from one corner to the opposite one. Or tap two corners. Drag the corners to adjust.",
+        polygon: "Draw round the area. Or tap its corners. Drag corners; tap an edge to add one; long-press (or right-click) a corner to delete it.",
+        line: "Draw the line. Or tap its points. Drag points; tap the line to add one; long-press (or right-click) a point to delete it.",
+      }[sh.kind]),
+    ),
+    h("section", {}, h("div", { class: "row" },
+      h("button", { class: "secondary", onclick: () => duplicate("shape", sh.id) }, "Duplicate"),
+      deleteButton(`Delete ${SHAPE_NAMES[sh.kind].toLowerCase()}`, (d) => (d.shapes = d.shapes.filter((x) => x.id !== sh.id))),
+    )),
+  ];
+}
+
+function actorSelect(current: string, key: string, onPick: (id: string) => void): HTMLElement {
+  return h("select", { dataset: { key }, onchange: (e: Event) => onPick((e.target as HTMLSelectElement).value) },
+    ...(actorById(current) ? [] : [h("option", { value: current, selected: true }, "(deleted Actor)")]),
+    ...draft.actors.map((a) => h("option", { value: a.id, selected: a.id === current }, a.callsign)),
+  );
+}
+
+function alertEditor(al: DraftAlert): Child[] {
+  const set = (mutate: (x: DraftAlert) => void) => changeItem<DraftAlert>("alert", al.id, mutate);
+  return [
+    h("section", {}, h("h2", {}, "Alert"),
+      h("label", { class: "field" }, "From", actorSelect(al.actor, "actor", (id) => set((x) => (x.actor = id)))),
+      h("label", { class: "field" }, "Alert", h("select", {
+        dataset: { key: "kind" },
+        onchange: (e: Event) => set((x) => (x.kind = (e.target as HTMLSelectElement).value as AlertKind)),
+      }, ...ALERT_KINDS.map((k) => h("option", { value: k, selected: al.kind === k }, ALERT_NAMES[k])))),
+      h("div", { class: "row" },
+        h("label", { class: "field" }, "Starts at", timeInput(al.at, "at", (t) => set((x) => (x.at = Math.max(0, t))))),
+        h("label", { class: "field" }, "Cancelled at", timeInput(al.until, "until", (t) => set((x) => {
+          if (Number.isNaN(t)) delete x.until;
+          else x.until = t;
+        }), { optional: true, placeholder: "stays on" })),
+      ),
+      h("p", { class: "muted" }, "TAK Clients sound the alarm and show the alert where the Actor is, as if it had pressed its emergency button. It's sent again every 15 seconds until it's cancelled."),
+    ),
+    h("section", {}, deleteButton("Delete alert", (d) => (d.alerts = d.alerts.filter((x) => x.id !== al.id)))),
+  ];
+}
+
+function chatEditor(c: DraftChat): Child[] {
+  const set = (mutate: (x: DraftChat) => void) => changeItem<DraftChat>("chat", c.id, mutate);
+  return [
+    h("section", {}, h("h2", {}, "Chat Message"),
+      h("label", { class: "field" }, "From", actorSelect(c.from, "from", (id) => set((x) => (x.from = id)))),
+      h("label", { class: "field" }, "Message", h("textarea", {
+        rows: 3,
+        dataset: { key: "text" },
+        value: c.text,
+        placeholder: "e.g. Contact front, two vehicles moving north",
+        onchange: (e: Event) => set((x) => (x.text = (e.target as HTMLTextAreaElement).value.trim())),
+      })),
+      h("label", { class: "field" }, "Sent at", timeInput(c.at, "at", (t) => set((x) => (x.at = Math.max(0, t))))),
+      h("p", { class: "muted" }, "Arrives in All Chat Rooms for the Data Sync's subscribers. A Cue jump past it skips it."),
+    ),
+    h("section", {}, deleteButton("Delete Chat Message", (d) => (d.chats = d.chats.filter((x) => x.id !== c.id)))),
+  ];
+}
+
+/** Add an alert or Chat Message from `actor` (or the first Actor) at the playhead. */
+function addAlert(actor?: string) {
+  const from = actor ?? selectedActor()?.id ?? draft.actors[0]?.id;
+  if (!from) return toast("Add an Actor first: alerts come from an Actor.", true);
+  const id = uniqueId("alert", allIds(draft));
+  change((d) => d.alerts.push({ id, actor: from, kind: "911", at: Math.round(playhead) }));
+  select({ kind: "alert", id });
+}
+
+function addChat(actor?: string) {
+  const from = actor ?? selectedActor()?.id ?? draft.actors[0]?.id;
+  if (!from) return toast("Add an Actor first: Chat Messages come from an Actor.", true);
+  const id = uniqueId("chat", allIds(draft));
+  change((d) => d.chats.push({ id, from, text: "", at: Math.round(playhead) }));
+  select({ kind: "chat", id });
+  setTimeout(() => $("editor").querySelector<HTMLElement>('[data-key="text"]')?.focus());
+}
+
+function addRoute() {
+  const n = draft.routes.length + 1;
+  const id = uniqueId(`route-${n}`, allIds(draft));
+  change((d) =>
+    d.routes.push({ id, name: `Route ${n}`, points: [], method: "driving", direction: "infil", color: "#ffffff", at: Math.round(playhead), ...sideOfAuthor() }),
+  );
+  select({ kind: "route", id });
+  setTool("draw");
+}
+
+function addShape(kind: ShapeKind) {
+  const id = uniqueId(kind, allIds(draft));
+  change((d) =>
+    d.shapes.push({
+      id,
+      kind,
+      points: [],
+      ...(kind === "circle" ? { radius: 100 } : {}),
+      color: "#ff3b30",
+      ...(kind !== "line" ? { fill: "#ff3b30" } : {}),
+      opacity: 0.2,
+      at: Math.round(playhead),
+      ...sideOfAuthor(),
+    }),
+  );
+  $("shape-kinds").hidden = true;
+  select({ kind: "shape", id });
+  setTool("draw");
+}
+
+/** This Actor's alerts and Chat Messages, with buttons to add more. */
+function actorMessages(a: DraftActor): HTMLElement {
+  const alerts = draft.alerts.filter((x) => x.actor === a.id);
+  const chats = draft.chats.filter((x) => x.from === a.id);
+  const rows = [
+    ...alerts.map((x) => ({ at: x.at, text: `${ALERT_NAMES[x.kind]}${x.until !== undefined ? ` until ${fmt(x.until)}` : ""}`, sel: { kind: "alert" as const, id: x.id } })),
+    ...chats.map((x) => ({ at: x.at, text: `💬 ${x.text || "(empty)"}`, sel: { kind: "chat" as const, id: x.id } })),
+  ].sort((x, y) => x.at - y.at);
+  return h("section", {}, h("h2", {}, "Alerts and chat"),
+    rows.length
+      ? h("ul", { class: "mini-list" }, ...rows.map((r) => h("li", { onclick: () => select(r.sel) }, h("time", {}, fmt(r.at)), h("span", {}, r.text))))
+      : null,
+    h("div", { class: "row" },
+      h("button", { class: "secondary", onclick: () => addAlert(a.id) }, "Send an alert"),
+      h("button", { class: "secondary", onclick: () => addChat(a.id) }, "Send a Chat Message"),
+    ),
+    h("p", { class: "muted" }, `At the playhead (${fmt(playhead)}); change the time afterwards.`),
+  );
 }
 
 // ---- Symbol picker ------------------------------------------------------------
@@ -1130,7 +1581,8 @@ function renderMap() {
         if (tool === "tap" && selected) return appendPoint(latLon(e.latlng));
         if (tool !== "select") return;
         if (!selected) return select({ kind: "actor", id: a.id });
-        insertPoint(a, latLon(e.latlng));
+        const t = pointTarget({ kind: "actor", id: a.id });
+        if (t) insertPoint(t, latLon(e.latlng));
       });
     }
     for (const q of a.path.points) {
@@ -1145,7 +1597,8 @@ function renderMap() {
         interactive: false,
       }).addTo(pathsLayer);
     }
-    if (selected) drawHandles(a);
+    const target = selected && pointTarget({ kind: "actor", id: a.id });
+    if (target) drawHandles(target);
 
     const start = startOf(a.id);
     const m = L.marker([start?.lat ?? 0, start?.lon ?? 0], {
@@ -1173,6 +1626,10 @@ function renderMap() {
     markerMarkers.set(mk.id, m);
   }
 
+  timedLayers = [];
+  for (const r of draft.routes) drawRouteOnMap(r);
+  for (const sh of draft.shapes) drawShapeOnMap(sh);
+
   if (draft.placement === "relocatable" && draft.anchor) {
     const anchor = L.marker([draft.anchor.lat, draft.anchor.lon], {
       icon: L.divIcon({ html: "⌖", className: "anchor-icon", iconSize: [26, 26], iconAnchor: [13, 13] }),
@@ -1185,29 +1642,141 @@ function renderMap() {
   updatePlayhead();
 }
 
-/** Draggable waypoints for the selected Actor. */
-function drawHandles(a: DraftActor) {
+/** Routes and Shapes, faded while they aren't up at the playhead. */
+let timedLayers: { layer: L.Path; at: number; until?: number; opacity: number; fillOpacity: number }[] = [];
+
+function timed(layer: L.Path, item: { at: number; until?: number }, opacity: number, fillOpacity = 0) {
+  timedLayers.push({ layer, at: item.at, until: item.until, opacity, fillOpacity });
+}
+
+/** Clicking a Route or Shape: select it, or add a point to it if it's already selected. */
+function onItemClick(kind: "route" | "shape", id: string, selected: boolean, e: L.LeafletMouseEvent) {
+  if (tool === "tap" && selected) return appendPoint(latLon(e.latlng));
+  if (tool !== "select") return;
+  if (!selected) return select({ kind, id });
+  const t = pointTarget({ kind, id });
+  if (t && t.shape !== "circle" && t.shape !== "rectangle") insertPoint(t, latLon(e.latlng));
+}
+
+function drawRouteOnMap(r: DraftRoute) {
+  const selected = selection?.kind === "route" && selection.id === r.id;
+  const faded = !shownBySide(r);
+  const opacity = faded ? 0.25 : selected ? 1 : 0.85;
+  if (r.points.length > 1) {
+    const line = L.polyline(r.points.map((p) => [p.lat, p.lon] as L.LatLngTuple), {
+      color: r.color,
+      weight: selected ? 6 : 4,
+      opacity,
+      dashArray: "10 6",
+      bubblingMouseEvents: false,
+    }).addTo(pathsLayer);
+    line.bindTooltip(r.name, { sticky: true });
+    line.on("click", (e: L.LeafletMouseEvent) => onItemClick("route", r.id, selected, e));
+    timed(line, r, opacity);
+  }
+  const last = r.points.length - 1;
+  r.points.forEach((p, i) => {
+    const name = p.name ?? (i === 0 ? "Start" : i === last ? "End" : "");
+    if (!name || selected) return;
+    const dot = L.circleMarker([p.lat, p.lon], { radius: 5, color: r.color, weight: 2, fillColor: "#111", fillOpacity: 1, opacity, interactive: false }).addTo(pathsLayer);
+    dot.bindTooltip(name, { permanent: true, direction: "top", offset: [0, -4], className: "map-label checkpoint" });
+    timed(dot, r, opacity, 1);
+  });
+  const target = selected && pointTarget({ kind: "route", id: r.id });
+  if (target) drawHandles(target);
+}
+
+function drawShapeOnMap(sh: DraftShape) {
+  const selected = selection?.kind === "shape" && selection.id === sh.id;
+  const faded = !shownBySide(sh);
+  const opacity = faded ? 0.25 : selected ? 1 : 0.9;
+  const fillOpacity = sh.fill && sh.kind !== "line" ? sh.opacity * (faded ? 0.3 : 1) : 0;
+  const style = { color: sh.color, weight: selected ? 4 : 3, opacity, fill: fillOpacity > 0, fillColor: sh.fill, fillOpacity, bubblingMouseEvents: false };
+  const ll = sh.points.map((p) => [p.lat, p.lon] as L.LatLngTuple);
+  let layer: L.Path | undefined;
+  if (sh.kind === "circle" && ll.length) layer = L.circle(ll[0], { ...style, radius: sh.radius ?? 100 });
+  else if (sh.kind === "rectangle" && ll.length === 2) layer = L.rectangle(L.latLngBounds(ll[0], ll[1]), style);
+  else if (sh.kind === "polygon" && ll.length >= 3) layer = L.polygon(ll, style);
+  else if ((sh.kind === "line" || sh.kind === "polygon") && ll.length >= 2) layer = L.polyline(ll, { ...style, fill: false });
+  if (layer) {
+    layer.addTo(pathsLayer);
+    if (sh.label) layer.bindTooltip(sh.label, { permanent: true, direction: "center", className: "map-label shape-label" });
+    layer.on("click", (e: L.LeafletMouseEvent) => onItemClick("shape", sh.id, selected, e));
+    timed(layer, sh, opacity, fillOpacity);
+  }
+  const target = selected && pointTarget({ kind: "shape", id: sh.id });
+  if (target) drawHandles(target);
+}
+
+/** What Draw and Tap points change: the selected Actor's Path, Route or Shape. */
+interface PointTarget {
+  kind: "actor" | "route" | "shape";
+  id: string;
+  /** For hints, e.g. "DRONE-1's Path". */
+  name: string;
+  points: LatLon[];
+  /** Set for Shapes. */
+  shape?: ShapeKind;
+}
+
+function pointTarget(sel: Selection = selection): PointTarget | undefined {
+  if (sel?.kind === "actor") {
+    const a = actorById(sel.id);
+    return a && !a.follow ? { kind: "actor", id: a.id, name: `${a.callsign}'s Path`, points: a.path.points } : undefined;
+  }
+  if (sel?.kind === "route") {
+    const r = routeById(sel.id);
+    return r && { kind: "route", id: r.id, name: r.name || "the Route", points: r.points };
+  }
+  if (sel?.kind === "shape") {
+    const sh = shapeById(sel.id);
+    return sh && { kind: "shape", id: sh.id, name: sh.label || `the ${sh.kind}`, points: sh.points, shape: sh.kind };
+  }
+  return undefined;
+}
+
+/** Change the points of a Path, Route or Shape. */
+function changePoints(t: { kind: PointTarget["kind"]; id: string }, mutate: (pts: LatLon[], item: DraftActor | DraftRoute | DraftShape) => void) {
+  changeItem<DraftActor | DraftRoute | DraftShape>(t.kind, t.id, (x) => mutate("path" in x ? x.path.points : x.points, x));
+}
+
+/** How far a stroke may wander from the waypoints made from it, in metres. */
+function toleranceForTarget(t: PointTarget): number {
+  if (t.kind === "actor") return toleranceFor(actorById(t.id)!);
+  // About 3 pixels at the current zoom.
+  const c = map.getSize().divideBy(2);
+  return map.distance(map.containerPointToLatLng(c), map.containerPointToLatLng(c.add([3, 0]))) * detail;
+}
+
+/** Draggable points for the selected Path, Route or Shape. */
+function drawHandles(t: PointTarget) {
+  if (t.shape === "circle") return drawCircleHandles(t);
+  const closed = t.shape === "polygon";
   const line = L.polyline([], { color: "#fff", weight: 1, dashArray: "4 4", interactive: false }).addTo(handlesLayer);
-  a.path.points.forEach((p, i) => {
+  t.points.forEach((p, i) => {
+    const extras = p as DraftPoint;
     const handle = L.marker([p.lat, p.lon], {
       icon: L.divIcon({
         html: String(i + 1),
-        className: `waypoint${i === 0 ? " first" : ""}${p.wait || p.orbit ? " wait" : ""}${p.arrive !== undefined ? " pinned" : ""}${selectedPoint === i ? " current" : ""}`,
+        className: `waypoint${i === 0 && t.kind !== "shape" ? " first" : ""}${extras.wait || extras.orbit ? " wait" : ""}${extras.arrive !== undefined ? " pinned" : ""}${selectedPoint === i ? " current" : ""}`,
         iconSize: [18, 18],
         iconAnchor: [9, 9],
       }),
       draggable: true,
       keyboard: false,
       zIndexOffset: 500,
-      title: `Waypoint ${i + 1}${p.wait ? `, waits ${p.wait} s` : ""}. Long-press or right-click to delete.`,
+      title: `Point ${i + 1}. Long-press or right-click to delete.`,
       bubblingMouseEvents: false,
     }).addTo(handlesLayer);
     handle.on("drag", () => {
-      const pts = a.path.points.map((q, j) => (j === i ? handle.getLatLng() : L.latLng(q.lat, q.lon)));
-      line.setLatLngs(pts);
+      const pts = t.points.map((q, j) => (j === i ? handle.getLatLng() : L.latLng(q.lat, q.lon)));
+      if (t.shape === "rectangle" && pts.length === 2) {
+        const [a, b] = pts;
+        line.setLatLngs([a, [a.lat, b.lng], b, [b.lat, a.lng], a]);
+      } else line.setLatLngs(closed ? [...pts, pts[0]] : pts);
     });
-    handle.on("dragend", () => changeItem<DraftActor>("actor", a.id, (x) => Object.assign(x.path.points[i], latLon(handle.getLatLng()))));
-    handle.on("contextmenu", () => deletePoint(a.id, i));
+    handle.on("dragend", () => changePoints(t, (pts) => Object.assign(pts[i], latLon(handle.getLatLng()))));
+    handle.on("contextmenu", () => deletePoint(t, i));
     handle.on("click", () => {
       if (Date.now() < ignoreMapClickUntil) return;
       selectPoint(i);
@@ -1218,7 +1787,7 @@ function drawHandles(a: DraftActor) {
     const el = handle.getElement();
     if (el) {
       el.addEventListener("pointerdown", (e) => {
-        if (e.pointerType === "touch" || e.pointerType === "pen") timer = setTimeout(() => deletePoint(a.id, i), 650);
+        if (e.pointerType === "touch" || e.pointerType === "pen") timer = setTimeout(() => deletePoint(t, i), 650);
       });
       for (const ev of ["pointerup", "pointercancel"]) el.addEventListener(ev, () => clearTimeout(timer));
     }
@@ -1226,32 +1795,56 @@ function drawHandles(a: DraftActor) {
   });
 }
 
+/** A circle's centre and a handle on its edge to set the radius. */
+function drawCircleHandles(t: PointTarget) {
+  const sh = shapeById(t.id);
+  const centre = t.points[0];
+  if (!sh || !centre) return;
+  const ring = L.circle([centre.lat, centre.lon], { radius: sh.radius ?? 100, color: "#fff", weight: 1, dashArray: "4 4", fill: false, interactive: false }).addTo(handlesLayer);
+  const icon = (text: string) => L.divIcon({ html: text, className: "waypoint", iconSize: [18, 18], iconAnchor: [9, 9] });
+  const middle = L.marker([centre.lat, centre.lon], { icon: icon("+"), draggable: true, keyboard: false, zIndexOffset: 500, title: "Centre: drag to move", bubblingMouseEvents: false }).addTo(handlesLayer);
+  const edgeAt = (c: LatLon, r: number) => destination(c, 90, r);
+  const e0 = edgeAt(centre, sh.radius ?? 100);
+  const edge = L.marker([e0.lat, e0.lon], { icon: icon("↔"), draggable: true, keyboard: false, zIndexOffset: 500, title: "Edge: drag to change the radius", bubblingMouseEvents: false }).addTo(handlesLayer);
+  middle.on("drag", () => {
+    ring.setLatLng(middle.getLatLng());
+    const e = edgeAt(latLon(middle.getLatLng()), ring.getRadius());
+    edge.setLatLng([e.lat, e.lon]);
+  });
+  middle.on("dragend", () => changePoints(t, (pts) => (pts[0] = latLon(middle.getLatLng()))));
+  edge.on("drag", () => ring.setRadius(Math.max(1, map.distance(middle.getLatLng(), edge.getLatLng()))));
+  edge.on("dragend", () => changeItem<DraftShape>("shape", t.id, (x) => (x.radius = Math.round(ring.getRadius()))));
+}
+
 /** A long-press ends with the finger lifting, which mustn't count as a tap on the map. */
 let ignoreMapClickUntil = 0;
 
-function deletePoint(actorId: string, i: number) {
+function deletePoint(t: { kind: PointTarget["kind"]; id: string }, i: number) {
   ignoreMapClickUntil = Date.now() + 800;
   if (selectedPoint !== null && selectedPoint >= i) selectedPoint = selectedPoint === i ? null : selectedPoint - 1;
-  changeItem<DraftActor>("actor", actorId, (x) => x.path.points.splice(i, 1));
-  toast(`Waypoint ${i + 1} deleted. Undo brings it back.`);
+  changePoints(t, (pts) => pts.splice(i, 1));
+  toast(`Point ${i + 1} deleted. Undo brings it back.`);
 }
 
 function appendPoint(p: LatLon) {
-  const a = selectedActor();
-  if (!a) return toast("Select an Actor first.", true);
-  const air = parseCotType(a.type)?.dimension === "A";
-  changeItem<DraftActor>("actor", a.id, (x) => x.path.points.push(air && !x.path.points.length ? { ...p, alt: 305 } : { ...p }));
+  const t = pointTarget();
+  if (!t) return toast("Select an Actor, Route or Shape first.", true);
+  if (t.shape === "circle") return changePoints(t, (pts) => pts.splice(0, pts.length, { ...p }));
+  if (t.shape === "rectangle") return changePoints(t, (pts) => (pts.length >= 2 ? pts.splice(0, pts.length, { ...p }) : pts.push({ ...p })));
+  const air = t.kind === "actor" && parseCotType(actorById(t.id)!.type)?.dimension === "A";
+  changePoints(t, (pts) => pts.push(air && !pts.length ? { ...p, alt: 305 } as DraftPoint : { ...p }));
 }
 
-/** Add a waypoint where the selected Actor's Path was tapped. */
-function insertPoint(a: DraftActor, p: LatLon) {
+/** Add a point where a selected Path, Route, polygon or line was tapped. */
+function insertPoint(t: PointTarget, p: LatLon) {
+  const pts = t.shape === "polygon" ? [...t.points, t.points[0]] : t.points;
   let best = { index: -1, distance: Infinity, point: p };
-  for (let i = 0; i < a.path.points.length - 1; i++) {
-    const c = closestOnSegment(p, a.path.points[i], a.path.points[i + 1]);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const c = closestOnSegment(p, pts[i], pts[i + 1]);
     if (c.distance < best.distance) best = { index: i, distance: c.distance, point: c.point };
   }
   if (best.index < 0) return;
-  changeItem<DraftActor>("actor", a.id, (x) => x.path.points.splice(best.index + 1, 0, { ...best.point }));
+  changePoints(t, (list) => list.splice(best.index + 1, 0, { ...best.point }));
 }
 
 map.on("click", (e: L.LeafletMouseEvent) => {
@@ -1266,9 +1859,17 @@ map.on("click", (e: L.LeafletMouseEvent) => {
   if (selection) select(null, { showEditor: false });
 });
 
+/** The last few Chat Messages before the playhead, over the map. */
+function renderChatFeed(chats: { at: number; callsign: string; text: string }[]) {
+  const recent = chats.filter((c) => c.at > playhead - 120).slice(-3);
+  const feed = $("chat-feed");
+  feed.hidden = !recent.length;
+  feed.replaceChildren(...recent.map((c) => h("div", {}, h("time", {}, fmt(c.at)), h("b", {}, `${c.callsign}: `), c.text)));
+}
+
 /** Move the Actors' symbols to where they are at the playhead. */
 function updatePlayhead() {
-  const shown = preview ? snapshotAt(preview, playhead, undefined) : { actors: [], markers: [] };
+  const shown = preview ? snapshotAt(preview, playhead, undefined) : { actors: [], markers: [], routes: [], shapes: [], alerts: [], chats: [] };
   for (const a of draft.actors) {
     const m = actorMarkers.get(a.id);
     const first = startOf(a.id);
@@ -1284,6 +1885,13 @@ function updatePlayhead() {
     const el = markerMarkers.get(mk.id)?.getElement();
     if (el) el.classList.toggle("ghost", !shown.markers.some((x) => x.id === mk.id));
   }
+  for (const t of timedLayers) {
+    const up = t.at <= playhead && (t.until === undefined || t.until > playhead);
+    t.layer.setStyle({ opacity: up ? t.opacity : t.opacity * 0.3, fillOpacity: up ? t.fillOpacity : t.fillOpacity * 0.3 });
+  }
+  const alerting = new Set(shown.alerts.map((x) => x.actor));
+  for (const [id, m] of actorMarkers) m.getElement()?.classList.toggle("alerting", alerting.has(id));
+  renderChatFeed(shown.chats);
   const total = duration();
   $("clock").textContent = `${fmt(playhead)} / ${fmt(total)}`;
   positionPlayhead();
@@ -1293,6 +1901,7 @@ function fitDraft() {
   const pts: L.LatLngTuple[] = [
     ...draft.actors.flatMap((a) => a.path.points.map((p) => [p.lat, p.lon] as L.LatLngTuple)),
     ...draft.markers.map((m) => [m.lat, m.lon] as L.LatLngTuple),
+    ...[...draft.routes, ...draft.shapes].flatMap((x) => x.points.map((p) => [p.lat, p.lon] as L.LatLngTuple)),
   ];
   if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 17 });
 }
@@ -1306,11 +1915,11 @@ function centreOfDraft(): LatLon | null {
 // ---- Tools and freehand drawing -------------------------------------------------
 
 function setTool(t: Tool) {
-  if ((t === "draw" || t === "tap") && !selectedActor()) {
-    toast("Select an Actor first, or add one.", true);
+  const follower = selectedActor()?.follow;
+  if ((t === "draw" || t === "tap") && !pointTarget() && !follower) {
+    toast("Select an Actor, Route or Shape first, or add one.", true);
     t = "select";
   }
-  const follower = selectedActor()?.follow;
   if ((t === "draw" || t === "tap") && follower) {
     toast(`This Actor follows ${actorById(follower.actor)?.callsign ?? "another"}'s Path. Change "Moves" to give it its own.`, true);
     t = "select";
@@ -1330,17 +1939,28 @@ function setTool(t: Tool) {
 for (const b of document.querySelectorAll<HTMLButtonElement>(".map-tools button")) b.addEventListener("click", () => setTool(b.dataset.tool as Tool));
 
 function renderHint() {
-  const a = selectedActor();
+  const t = pointTarget();
+  const name = t?.name ?? "it";
+  const shapeHints: Record<ShapeKind, string> = {
+    circle: "Draw round the area, or from the centre outwards. Or tap its centre.",
+    rectangle: "Draw round the area, or from one corner to the opposite one. Or tap two corners.",
+    polygon: "Draw round the area with your finger, a stylus or the mouse.",
+    line: "Draw the line with your finger, a stylus or the mouse.",
+  };
   const hints: Partial<Record<Tool, string>> = {
-    draw: a?.path.points.length
-      ? `Draw to change ${a.callsign}'s Path. Start on one waypoint and end on another to redraw just that part, or start at the end to extend it. Two fingers pan and zoom.`
-      : `Draw ${a?.callsign ?? "the Actor"}'s Path with your finger, a stylus or the mouse. Two fingers pan and zoom.`,
-    tap: `Tap the map to add waypoints to the end of ${a?.callsign ?? "the Path"}.`,
+    draw: t?.shape
+      ? `${shapeHints[t.shape]} Two fingers pan and zoom.`
+      : t?.points.length
+        ? `Draw to change ${name}. Start on one point and end on another to redraw just that part, or start at the end to extend it. Two fingers pan and zoom.`
+        : `Draw ${name} with your finger, a stylus or the mouse. Two fingers pan and zoom.`,
+    tap: t?.shape === "circle" ? "Tap the map to place the circle's centre."
+      : t?.shape === "rectangle" ? "Tap two opposite corners."
+      : `Tap the map to add points to the end of ${name}.`,
     marker: "Tap the map to place the marker.",
     anchor: "Tap the map to place the Anchor.",
   };
   let text = hints[tool];
-  if (!text && a && !a.path.points.length) text = `${a.callsign} has no Path yet: use Draw or Tap points.`;
+  if (!text && t && !t.points.length) text = `${t.name} isn't on the map yet: use Draw or Tap points.`;
   $("hint").textContent = text ?? "";
   $("hint").hidden = !text;
 }
@@ -1421,12 +2041,49 @@ overlay.addEventListener("wheel", (e) => {
   map.setZoomAround(p, map.getZoom() + (e.deltaY < 0 ? 0.5 : -0.5));
 }, { passive: false });
 
-/** Turn a stroke into waypoints: a new Path, an extension, or a redrawn part. */
+/** Turn a stroke into points: a new Path, Route or Shape, an extension, or a redrawn part. */
 function applyStroke(raw: LatLon[]) {
-  const a = selectedActor();
-  if (!a) return setTool("select");
-  const drawn: DraftPoint[] = simplify(raw, toleranceFor(a)).map((p) => ({ lat: p.lat, lon: p.lon }));
-  const pts = a.path.points;
+  const t = pointTarget();
+  if (!t) return setTool("select");
+  const first = raw[0];
+  const end = raw.at(-1)!;
+  // A stroke that comes back near where it began goes round an area.
+  const extent = Math.max(...raw.map((p) => distance(first, p)));
+  const roundTrip = raw.length > 4 && distance(first, end) < extent * 0.25;
+
+  if (t.shape === "circle") {
+    let centre = first;
+    let radius = distance(first, end);
+    if (roundTrip) {
+      centre = { lat: raw.reduce((s, p) => s + p.lat, 0) / raw.length, lon: raw.reduce((s, p) => s + p.lon, 0) / raw.length };
+      radius = raw.reduce((s, p) => s + distance(centre, p), 0) / raw.length;
+    }
+    changeItem<DraftShape>("shape", t.id, (x) => {
+      x.points = [centre];
+      x.radius = Math.max(1, Math.round(radius));
+    });
+    return finishStroke(`Circle of ${Math.round(radius)} m. Drag its centre or edge to adjust.`);
+  }
+  if (t.shape === "rectangle") {
+    const corners = roundTrip
+      ? [
+          { lat: Math.min(...raw.map((p) => p.lat)), lon: Math.min(...raw.map((p) => p.lon)) },
+          { lat: Math.max(...raw.map((p) => p.lat)), lon: Math.max(...raw.map((p) => p.lon)) },
+        ]
+      : [first, end];
+    changeItem<DraftShape>("shape", t.id, (x) => (x.points = corners));
+    return finishStroke("Rectangle drawn. Drag its corners to adjust.");
+  }
+
+  const drawn: DraftPoint[] = simplify(raw, toleranceForTarget(t)).map((p) => ({ lat: p.lat, lon: p.lon }));
+  if (t.shape === "polygon") {
+    if (drawn.length > 3 && distance(drawn[0], drawn.at(-1)!) < extent * 0.25) drawn.pop(); // it closes itself
+    if (drawn.length < 3) return toast("Draw round the area to make a polygon.", true);
+    changePoints(t, (pts) => pts.splice(0, pts.length, ...drawn));
+    return finishStroke(`Polygon with ${drawn.length} corners.`);
+  }
+
+  const pts = t.points;
   const near = (p: LatLon) => {
     const at = map.latLngToContainerPoint([p.lat, p.lon]);
     let best = -1;
@@ -1442,31 +2099,38 @@ function applyStroke(raw: LatLon[]) {
   };
   const from = near(drawn[0]);
   const to = near(drawn.at(-1)!);
+  const what = t.kind === "actor" ? "waypoints" : "points";
 
   let next: DraftPoint[];
   let message: string;
   if (!pts.length) {
-    if (parseCotType(a.type)?.dimension === "A") drawn[0].alt = 305; // 1,000 ft
+    if (t.kind === "actor" && parseCotType(actorById(t.id)!.type)?.dimension === "A") drawn[0].alt = 305; // 1,000 ft
     next = drawn;
-    message = `${a.callsign}'s Path has ${drawn.length} waypoints. Set its speed, or drag waypoints to adjust.`;
+    message = t.kind === "actor"
+      ? `${t.name} has ${drawn.length} waypoints. Set its speed, or drag waypoints to adjust.`
+      : `${t.name} has ${drawn.length} ${what}. Drag them to adjust.`;
   } else if (from >= 0 && to >= 0 && from !== to) {
-    // Redraw the part between two waypoints, keeping both.
+    // Redraw the part between two points, keeping both.
     const [lo, hi] = from < to ? [from, to] : [to, from];
     const middle = (from < to ? drawn : [...drawn].reverse()).slice(1, -1);
     next = [...pts.slice(0, lo + 1), ...middle, ...pts.slice(hi)];
-    message = `Redrew ${a.callsign}'s Path between waypoints ${lo + 1} and ${hi + 1}.`;
+    message = `Redrew ${t.name} between ${what} ${lo + 1} and ${hi + 1}.`;
   } else if (from === pts.length - 1) {
     next = [...pts, ...drawn.slice(1)];
-    message = `Extended ${a.callsign}'s Path.`;
+    message = `Extended ${t.name}.`;
   } else if (to === 0) {
     next = [...drawn.slice(0, -1), ...pts];
-    message = `Extended the start of ${a.callsign}'s Path.`;
+    message = `Extended the start of ${t.name}.`;
   } else {
-    if (!confirm(`Replace ${a.callsign}'s whole Path with this one?\n\nTo redraw only part of it, start on one waypoint and end on another.`)) return;
+    if (!confirm(`Replace all of ${t.name} with this one?\n\nTo redraw only part of it, start on one point and end on another.`)) return;
     next = drawn;
-    message = `Replaced ${a.callsign}'s Path.`;
+    message = `Replaced ${t.name}.`;
   }
-  changeItem<DraftActor>("actor", a.id, (x) => (x.path.points = next));
+  changePoints(t, (list) => list.splice(0, list.length, ...next));
+  finishStroke(message);
+}
+
+function finishStroke(message: string) {
   setTool("select");
   toast(message);
 }
@@ -1519,24 +2183,62 @@ function renderTimeline() {
       } else if (moved) changeItem<DraftActor>("actor", a.id, (x) => (x.appear = t));
       else select({ kind: "actor", id: a.id }, { pan: true });
     });
-    rows.push(laneRow("actor", a, bar));
+    rows.push(laneRow("actor", { id: a.id, label: a.callsign, color: itemColor(a) }, bar));
   }
-  for (const m of draft.markers.filter(shownBySide)) {
-    const end = m.until ?? total;
-    const bar = h("div", { class: "bar marker", style: `left:${xOf(m.at)}px;width:${Math.max(6, xOf(end) - xOf(m.at))}px`, title: `${m.callsign}: ${fmt(m.at)}${m.until !== undefined ? ` to ${fmt(m.until)}` : ", stays"}. Drag to move; drag the right edge to set when it's removed.` });
+  // Markers, Routes, Shapes and alerts: a bar from when it appears to when it goes.
+  const spanBar = (kind: "marker" | "route" | "shape" | "alert", item: { id: string; at: number; until?: number }, name: string, color: string, gone: string) => {
+    const end = item.until ?? total;
+    const bar = h("div", {
+      class: `bar ${kind}`,
+      style: `left:${xOf(item.at)}px;width:${Math.max(6, xOf(end) - xOf(item.at))}px`,
+      title: `${name}: ${fmt(item.at)}${item.until !== undefined ? ` to ${fmt(item.until)}` : `, ${gone}`}. Drag to move; drag the right edge to set when it goes.`,
+    });
     const endEdge = h("div", { class: "edge end" });
     bar.append(endEdge);
-    dragTime(bar, m.at, (t) => (bar.style.left = `${xOf(t)}px`), (t, moved) => {
-      if (!moved) return select({ kind: "marker", id: m.id }, { pan: true });
-      changeItem<DraftMarker>("marker", m.id, (x) => {
+    dragTime(bar, item.at, (t) => (bar.style.left = `${xOf(t)}px`), (t, moved) => {
+      if (!moved) return select({ kind, id: item.id }, { pan: true });
+      changeItem<{ at: number; until?: number }>(kind, item.id, (x) => {
         if (x.until !== undefined) x.until += t - x.at;
         x.at = t;
       });
     });
-    dragTime(endEdge, end, (t) => (bar.style.width = `${Math.max(6, xOf(t) - xOf(m.at))}px`), (t, moved) => {
-      if (moved) changeItem<DraftMarker>("marker", m.id, (x) => (x.until = Math.max(x.at + 1, t)));
+    dragTime(endEdge, end, (t) => (bar.style.width = `${Math.max(6, xOf(t) - xOf(item.at))}px`), (t, moved) => {
+      if (moved) changeItem<{ at: number; until?: number }>(kind, item.id, (x) => (x.until = Math.max(x.at + 1, t)));
     });
-    rows.push(laneRow("marker", m, bar));
+    rows.push(laneRow(kind, { id: item.id, label: name, color }, bar));
+  };
+  for (const m of draft.markers.filter(shownBySide)) spanBar("marker", m, m.callsign, itemColor(m), "stays");
+  for (const r of draft.routes.filter(shownBySide)) spanBar("route", r, r.name || "Route", r.color, "stays");
+  for (const sh of draft.shapes.filter(shownBySide)) spanBar("shape", sh, sh.label || SHAPE_NAMES[sh.kind], sh.color, "stays");
+  for (const al of draft.alerts) {
+    const actor = actorById(al.actor);
+    if (actor && !shownBySide(actor)) continue;
+    spanBar("alert", al, `${actor?.callsign ?? "?"} ${ALERT_NAMES[al.kind]}`, "#ff3b30", "until the end");
+  }
+  // Chat Messages: one lane, a dot for each message.
+  const chats = draft.chats.filter((c) => {
+    const actor = actorById(c.from);
+    return !actor || shownBySide(actor);
+  });
+  if (chats.length) {
+    const track = h("div", { class: "track" });
+    for (const c of chats) {
+      const dot = h("div", {
+        class: `chat-dot${selection?.kind === "chat" && selection.id === c.id ? " selected" : ""}`,
+        style: `left:${xOf(c.at)}px`,
+        title: `${fmt(c.at)} ${actorById(c.from)?.callsign ?? "?"}: ${c.text}`,
+      });
+      dragTime(dot, c.at, (t) => (dot.style.left = `${xOf(t)}px`), (t, moved) => {
+        if (moved) changeItem<DraftChat>("chat", c.id, (x) => (x.at = t));
+        else select({ kind: "chat", id: c.id });
+      });
+      track.append(dot);
+    }
+    scrubber(track);
+    rows.push(h("div", { class: "lane", "aria-selected": String(selection?.kind === "chat") },
+      h("span", { class: "lane-label", title: "Chat Messages" }, h("span", { class: "side-dot", style: "background:#ccc" }), "💬 Chat"),
+      track,
+    ));
   }
   if (!rows.length) rows.push(h("div", { class: "lane" }, h("span", { class: "lane-label muted" }, "Nothing yet"), h("div", { class: "track" })));
   $("lane-rows").replaceChildren(...rows);
@@ -1544,12 +2246,12 @@ function renderTimeline() {
   positionPlayhead();
 }
 
-function laneRow(kind: "actor" | "marker", item: DraftActor | DraftMarker, bar: HTMLElement) {
+function laneRow(kind: ItemKind, item: { id: string; label: string; color: string }, bar: HTMLElement) {
   const track = h("div", { class: "track" }, bar);
   scrubber(track);
   return h("div", { class: "lane", "aria-selected": String(selection?.kind === kind && selection.id === item.id) },
-    h("span", { class: "lane-label", onclick: () => select({ kind, id: item.id }, { pan: true }), title: item.callsign },
-      h("span", { class: "side-dot", style: `background:${itemColor(item)}` }), item.callsign),
+    h("span", { class: "lane-label", onclick: () => select({ kind, id: item.id }, { pan: true }), title: item.label },
+      h("span", { class: "side-dot", style: `background:${item.color}` }), item.label),
     track,
   );
 }
@@ -1638,6 +2340,26 @@ function renderEventList() {
     events.push({ t: m.at, text: `${m.callsign} appears`, sel });
     if (m.until !== undefined) events.push({ t: m.until, text: `${m.callsign} is removed`, sel });
   }
+  for (const r of draft.routes.filter(shownBySide)) {
+    const sel = { kind: "route" as const, id: r.id };
+    events.push({ t: r.at, text: `Route ${r.name} appears`, sel });
+    if (r.until !== undefined) events.push({ t: r.until, text: `Route ${r.name} is removed`, sel });
+  }
+  for (const sh of draft.shapes.filter(shownBySide)) {
+    const sel = { kind: "shape" as const, id: sh.id };
+    const name = sh.label || `A ${sh.kind}`;
+    events.push({ t: sh.at, text: `${name} appears`, sel });
+    if (sh.until !== undefined) events.push({ t: sh.until, text: `${name} is removed`, sel });
+  }
+  for (const al of draft.alerts) {
+    const sel = { kind: "alert" as const, id: al.id };
+    const who = actorById(al.actor)?.callsign ?? "?";
+    events.push({ t: al.at, text: `🚨 ${who} sends ${ALERT_NAMES[al.kind]}`, sel });
+    if (al.until !== undefined) events.push({ t: al.until, text: `${who} cancels the alert`, sel });
+  }
+  for (const c of draft.chats) {
+    events.push({ t: c.at, text: `💬 ${actorById(c.from)?.callsign ?? "?"}: ${c.text}`, sel: { kind: "chat", id: c.id } });
+  }
   for (const c of draft.cues) events.push({ t: c.at, text: `Cue: ${c.name}`, sel: { kind: "cue", id: c.id } });
   events.sort((x, y) => x.t - y.t);
   $("event-list").replaceChildren(
@@ -1696,7 +2418,8 @@ function renderIssues() {
             class: i.level,
             onclick: () => {
               if (!i.itemId) return;
-              const kind = actorById(i.itemId) ? "actor" : markerById(i.itemId) ? "marker" : "cue";
+              const kind = kindOfId(i.itemId);
+              if (!kind) return;
               $("issues-panel").hidden = true;
               select({ kind, id: i.itemId }, { pan: true });
             },

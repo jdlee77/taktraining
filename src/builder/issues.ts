@@ -1,7 +1,7 @@
 /** What's wrong with a draft. Errors stop it being exported; warnings are worth a look. */
-import { planPath, scenarioDuration } from "../geo.ts";
-import { formatOffset } from "../scenario.ts";
-import { toPreviewScenario, type Draft } from "./draft.ts";
+import { distance, planPath, scenarioDuration } from "../geo.ts";
+import { formatOffset, untilOf } from "../scenario.ts";
+import { allIds, toPreviewScenario, type Draft } from "./draft.ts";
 import { parseCotType } from "./symbols.ts";
 import { speedLimitFor, toUnit } from "./units.ts";
 
@@ -24,9 +24,9 @@ export function findIssues(d: Draft): Issue[] {
 
   if (!d.name.trim()) error("Give the Scenario a name.");
   if (d.placement === "relocatable" && !d.anchor) error("Place the design Anchor: a relocatable Scenario is built around it.");
-  if (!d.actors.length && !d.markers.length) error("Add at least one Actor or marker.");
+  if (!d.actors.length && !d.markers.length && !d.routes.length && !d.shapes.length) error("Add at least one Actor, marker, Route or Shape.");
 
-  const ids = [...d.actors.map((a) => a.id), ...d.markers.map((m) => m.id)];
+  const ids = allIds(d);
   for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) error(`Two items share the id "${id}".`, id);
 
   const callsigns = new Map<string, string[]>();
@@ -62,6 +62,55 @@ export function findIssues(d: Draft): Issue[] {
     if (m.until !== undefined && m.until <= m.at) error(`${m.callsign || "A marker"} is removed before it appears.`, m.id);
   }
 
+  for (const r of d.routes) {
+    const name = r.name.trim() || "A Route";
+    if (!r.name.trim()) error("A Route has no name.", r.id);
+    if (r.points.length < 2) error(`${name} needs at least 2 points.`, r.id);
+    if (r.until !== undefined && r.until <= r.at) error(`${name} is removed before it appears.`, r.id);
+    if (r.fromPath) {
+      const actor = byId.get(r.fromPath);
+      const source = actor?.follow ? byId.get(actor.follow.actor) : actor;
+      const same =
+        source &&
+        source.path.points.length === r.points.length &&
+        source.path.points.every((p, i) => distance(p, r.points[i]) < 1);
+      if (actor && !same) warn(`${name} was made from ${actor.callsign}'s Path, which has changed since. Select the Route and use Copy the Path again.`, r.id);
+    }
+  }
+
+  for (const sh of d.shapes) {
+    const name = sh.label?.trim() || `A ${sh.kind}`;
+    const need = { circle: 1, rectangle: 2, polygon: 3, line: 2 }[sh.kind];
+    if (sh.points.length < need) error(`${name} isn't finished: draw it on the map.`, sh.id);
+    if (sh.until !== undefined && sh.until <= sh.at) error(`${name} is removed before it appears.`, sh.id);
+  }
+
+  const appearsAt = (id: string): number | undefined => {
+    const a = byId.get(id);
+    if (!a) return undefined;
+    return a.follow ? (appearsAt(a.follow.actor) ?? 0) + a.follow.delay : a.appear;
+  };
+  for (const al of d.alerts) {
+    const actor = byId.get(al.actor);
+    if (!actor) {
+      error("An alert is from an Actor that's been deleted.", al.id);
+      continue;
+    }
+    if (al.until !== undefined && al.until <= al.at) error(`${actor.callsign}'s alert is cancelled before it starts.`, al.id);
+    const appear = appearsAt(actor.id) ?? 0;
+    if (al.at < appear) warn(`${actor.callsign} sends an alert at ${formatOffset(al.at)}, before it appears at ${formatOffset(appear)}.`, al.id);
+  }
+  for (const c of d.chats) {
+    const actor = byId.get(c.from);
+    if (!actor) {
+      error("A Chat Message is from an Actor that's been deleted.", c.id);
+      continue;
+    }
+    if (!c.text.trim()) error(`A Chat Message from ${actor.callsign} has no text.`, c.id);
+    const appear = appearsAt(actor.id) ?? 0;
+    if (c.at < appear) warn(`${actor.callsign} sends a Chat Message at ${formatOffset(c.at)}, before it appears at ${formatOffset(appear)}.`, c.id);
+  }
+
   const cueNames = d.cues.map((c) => c.name.trim().toLowerCase());
   d.cues.forEach((c, i) => {
     if (!c.name.trim()) error("A Cue has no name.", c.id);
@@ -93,7 +142,7 @@ export function findIssues(d: Draft): Issue[] {
   }
   if (issues.some((i) => i.level === "error")) return issues;
 
-  const actorsEnd = Math.max(0, ...scenario.actors.map((a) => a.appear + planPath(a, undefined).duration), ...scenario.timeline.map((e) => Math.max(e.at, e.marker.until ?? 0)));
+  const actorsEnd = Math.max(0, ...scenario.actors.map((a) => a.appear + planPath(a, undefined).duration), ...scenario.timeline.map((e) => Math.max(e.at, untilOf(e) ?? 0)));
   for (const c of d.cues) {
     if (c.at > actorsEnd) error(`The Cue "${c.name}" is after everything has finished (${formatOffset(actorsEnd)}).`, c.id);
   }
@@ -108,7 +157,10 @@ export function findIssues(d: Draft): Issue[] {
     busy.push([a.appear, a.appear]);
     for (const s of planPath(a, undefined).stretches) if (s.speed > 0) busy.push([a.appear + s.start, a.appear + s.end]);
   }
-  for (const e of scenario.timeline) busy.push([e.at, e.at], ...(e.marker.until !== undefined ? [[e.marker.until, e.marker.until] as [number, number]] : []));
+  for (const e of scenario.timeline) {
+    const until = untilOf(e);
+    busy.push([e.at, e.at], ...(until !== undefined ? [[until, until] as [number, number]] : []));
+  }
   for (const c of scenario.cues) busy.push([c.at, c.at]);
   busy.sort((x, y) => x[0] - y[0]);
   let reached = 0;

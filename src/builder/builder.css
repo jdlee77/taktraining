@@ -192,3 +192,23 @@ table.points tbody tr.current td { background: rgba(255, 255, 255, .12); }
 table.points td.arrive { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .point-editor { border-left: 3px solid var(--accent); padding-left: 10px; }
 .point-editor h2 { flex: 1; margin: 0; }
+
+/* Slice 3: Routes, Shapes, alerts and chat */
+.item-glyph { width: 22px; text-align: center; font-size: 18px; line-height: 1; }
+.map-label.checkpoint { font-size: .7rem; padding: 0 4px; }
+.map-label.shape-label { background: rgba(0, 0, 0, .55); border: none; box-shadow: none; color: #fff; font-weight: 600; }
+.map-label.shape-label::before { display: none; }
+.symbol-icon.alerting { filter: drop-shadow(0 0 6px #ff3b30) drop-shadow(0 0 3px #ff3b30); animation: alert-pulse 1s ease-in-out infinite alternate; }
+@keyframes alert-pulse { from { opacity: 1; } to { opacity: .55; } }
+.chat-feed { position: absolute; right: 10px; top: 10px; z-index: 800; max-width: min(420px, 70%); display: grid; gap: 4px; pointer-events: none; }
+.chat-feed div { background: rgba(20, 24, 30, .9); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: .85rem; }
+.chat-feed time { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular-nums; }
+.mini-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.mini-list li { display: flex; gap: 8px; padding: 6px 8px; border-radius: 6px; background: var(--raised); cursor: pointer; font-size: .85rem; }
+.mini-list time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.warn-text { color: var(--warn); }
+.bar.route, .bar.shape { background: rgba(255, 255, 255, .25); }
+.bar.alert { background: rgba(255, 59, 48, .75); }
+.chat-dot { position: absolute; top: 4px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #ccc; border: 2px solid #222; cursor: grab; }
+input[type="color"] { min-height: 38px; padding: 2px; width: 100%; }
+.chat-dot.selected { background: var(--accent); }

@@ -78,21 +78,29 @@ To host it, run `npm run build:pages` and publish `dist/pages/index.html` on any
 6. Select a waypoint (in the table or on the map) to set its speed from there on, a wait, its altitude (feet above sea level; a drawn air Actor starts at 1,000 ft), an **orbit** (circle the waypoint at a radius for a time, then carry on: for drones, aircraft and helicopters; hovering is a wait), or **Arrive at** to pin the time it gets there. A pinned time overrides the speed: the Legs since the last pinned waypoint go as fast as they need to, and Issues says if that's impossible.
 7. **Convoy** (or **Flight**, for air Actors) adds Actors that follow this one's Path, so many metres apart. A Follower can also be set up by hand under **Moves**: it follows another Actor's Path a set number of seconds behind, and moves when its leader's Path changes. Switch it back to **Along its own Path** to give it its own copy.
 8. **Add marker**, then tap the map. Set when it appears and, if you like, when it's removed.
-9. The **timeline** at the bottom shows one lane per item: drag bars to change times (a Follower's bar sets how far behind it is), drag the ruler to move the playhead, and press ▶ to preview. **+ Cue here** adds a Cue at the playhead. **List** shows every event in order.
-10. **Issues** lists errors (which stop export) and warnings. **Export zip** downloads the Scenario; in the Presenter app, tap **Import Scenario (.zip)**. **Open zip** edits an exported Scenario again.
+9. **Add Route** and draw it: Participants find it in their Routes list and can navigate it. Or select an Actor and use **Make a Route from this Path** to show its planned route. Name the points that should be checkpoints (SP, CP1, RP); Issues warns if the Path changes afterwards, and **Copy the Path again** brings the Route back in line.
+10. **Add Shape** draws a circle, rectangle, polygon or line, with a label, line colour and fill. Draw round an area, or from a circle's centre (or a rectangle's corner) outwards. Shapes and Routes appear and can be removed at set times, like markers.
+11. **Send an alert** (911, Ring The Bell, In Contact or Geo-fence Breached) or **Send a Chat Message** from an Actor's editor, or with **Add alert** and **Add Chat Message**. An alert goes off where the Actor is until it's cancelled; a Chat Message arrives in All Chat Rooms for the Data Sync's subscribers. The preview shows alerting Actors glowing red and recent messages over the map.
+12. The **timeline** at the bottom shows one lane per item: drag bars to change times (a Follower's bar sets how far behind it is), drag the ruler to move the playhead, and press ▶ to preview. **+ Cue here** adds a Cue at the playhead. **List** shows every event in order.
+13. **Issues** lists errors (which stop export) and warnings. **Export zip** downloads the Scenario; in the Presenter app, tap **Import Scenario (.zip)**. **Open zip** edits an exported Scenario again.
 
 Undo and redo with ↶ ↷ (or Ctrl+Z, Ctrl+Shift+Z). Space plays and pauses the preview. Under ⚙ you can use another map, such as satellite imagery, with any `{z}/{x}/{y}` tile URL.
 
-Not in the Builder yet: Routes, Shapes, Alerts and Chat Messages; snap-to-road; KML/GPX import; the Build screen on the tablet and Test Run.
+Not in the Builder yet: snap-to-road; KML/GPX import; the Build screen on the tablet and Test Run.
 
 ## Writing a Scenario by hand
 
 Each Scenario is a folder holding `scenario.yaml`. See [scenarios/convoy-demo/scenario.yaml](scenarios/convoy-demo/scenario.yaml).
 
-- `version: 3` is the current format; the Builder writes `version: 2` when a Scenario uses nothing new. Older files are still read. A file from a newer Builder says the app needs updating.
+- `version: 4` is the current format; the Builder writes the oldest version that holds everything a Scenario uses. Older files are still read. A file from a newer Builder says the app needs updating.
 - `placement: relocatable` uses `{ east, north }` positions in metres from the Anchor. `placement: fixed` uses `{ lat, lon }`.
 - Each of the `actors` has a CoT `type`, an optional `appear` time, an optional `team: { role, color }` and a `path`: a `speed` (m/s), `points` (any point can set a new `speed` from there on, a `wait` in seconds, an `alt` in metres above sea level, an `arrive` time that overrides the speed, and an `orbit: { radius, duration, direction }` with `direction` `clockwise` or `counterclockwise`), and an `end`: `hold`, `disappear`, `stale` (stops reporting and greys out), `loop` or `reverse`. Instead of a `path`, an Actor can `follow: { actor, delay }`: it drives its leader's Path `delay` seconds behind. Format 1's `route: { speed, waypoints }` is still read.
-- `timeline` events fire at `at` (`"+MM:SS"`, `"+HH:MM:SS"` or seconds). For now, the only event type is `marker`, which can be removed again at `until`.
+- `timeline` events fire at `at` (`"+MM:SS"`, `"+HH:MM:SS"` or seconds). Each is one of:
+  - `marker`: `id`, `callsign`, a CoT `type`, `position`, and an optional `until` when it's removed.
+  - `route` (format 4): `id`, `name`, `points` (2 or more; give a point a `name` to make it a checkpoint), `method` (`driving`, `walking`, `flying`, `swimming` or `watercraft`), `direction` (`infil` or `exfil`), `color` (`"#rrggbb"`) and `until`.
+  - `shape` (format 4): `id`, `kind` (`circle` with a `radius` in metres and one centre point, `rectangle` with two opposite corners, `polygon` with 3 or more corners, or `line`), `label`, `color`, an optional `fill` colour and `opacity`, and `until`.
+  - `alert` (format 4): `id`, the `actor` sending it, `kind` (`911`, `ring-the-bell`, `in-contact` or `geofence-breached`) and `until` when it's cancelled.
+  - `chat` (format 4): `id`, `from` (an Actor) and `text`. A Cue jump past a Chat Message skips it; everything else is brought up to date.
 - `cues` are named points (`name`, `at`) the Presenter can jump forward to.
 - `builder` holds the Builder's own settings (Sides, the design Anchor). Playing ignores it.
 
@@ -120,6 +128,6 @@ The app is a WebView around the console in `src/app` (the same engine as the com
 
 ## Not built yet
 
-Other event types (Routes, Shapes, Alerts, Chat Messages) and the rest of the Scenario Builder (see above); saved Anchor locations; onboarding for Participants; the Embedded Server; and recording Scenarios.
+The rest of the Scenario Builder (see above); saved Anchor locations; onboarding for Participants; the Embedded Server; and recording Scenarios.
 
-**Not yet checked on a real TAK Server or tablet.** The engine, console and Data Sync calls are tested against stand-in servers. The Android native code (enrollment, keystore, TLS) compiles, but hasn't run on a device yet.
+**Not yet checked on a real TAK Server or tablet.** In particular, check that Chat Messages sent into a Data Sync show up in ATAK's All Chat Rooms, and that Routes and Shapes draw as expected. The engine, console and Data Sync calls are tested against stand-in servers. The Android native code (enrollment, keystore, TLS) compiles, but hasn't run on a device yet.

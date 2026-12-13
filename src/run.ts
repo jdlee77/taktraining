@@ -1,7 +1,7 @@
-import { buildDelete, buildEvent, buildIdentity, escape } from "./cot.ts";
+import { buildAlert, buildChat, buildDelete, buildEvent, buildIdentity, buildRoute, buildShape, escape, SHAPE_TYPES } from "./cot.ts";
 import type { DataSync } from "./datasync.ts";
-import { actorStateAt, planPath, resolve, type PathPlan } from "./geo.ts";
-import type { LatLon, Scenario } from "./scenario.ts";
+import { actorStateAt, planPath, rectangleCorners, resolve, type PathPlan } from "./geo.ts";
+import { idOf, untilOf, type Actor, type LatLon, type Scenario, type TimelineEvent } from "./scenario.ts";
 
 /** Sends one CoT message to the TAK Server. */
 export type Send = (cotXml: string) => void;
@@ -9,6 +9,9 @@ export type Send = (cotXml: string) => void;
 /** How long a position report stays fresh on TAK Clients. When an Actor stops reporting, it greys out after this. */
 const ACTOR_STALE_SECONDS = 30;
 const MARKER_STALE_SECONDS = 24 * 60 * 60;
+/** An active alert is sent again this often (real seconds), as ATAK's emergency button does. */
+const ALERT_REPEAT_SECONDS = 15;
+const ALERT_STALE_SECONDS = 60;
 
 export interface RunOptions {
   /** Required for relocatable Scenarios; ignored for fixed ones. */
@@ -32,8 +35,11 @@ export class Run {
   /** Everything this Run has put on TAK Clients: uid → CoT type. Reset deletes these. */
   private readonly created = new Map<string, string>();
   private readonly finishedActors = new Set<string>();
-  /** Markers whose remove time has passed (whether or not they were ever shown). */
-  private readonly removedMarkers = new Set<number>();
+  /** Timeline items whose remove (or cancel) time has passed, whether or not they were ever shown. */
+  private readonly removed = new Set<number>();
+  /** Alerts going off now: uid → when it was last sent (real ms) and its event index. */
+  private readonly activeAlerts = new Map<string, { lastSent: number; index: number }>();
+  private readonly actorsById: Map<string, Actor>;
   private readonly plans: Map<string, PathPlan>;
   private ended = false;
   private readonly dataSync: string | undefined;
@@ -52,6 +58,7 @@ export class Run {
     }
     this.anchor = scenario.placement === "relocatable" ? options.anchor : undefined;
     this.plans = new Map(scenario.actors.map((a) => [a.id, planPath(a, this.anchor)]));
+    this.actorsById = new Map(scenario.actors.map((a) => [a.id, a]));
   }
 
   uidFor(id: string): string {
@@ -102,44 +109,145 @@ export class Run {
     }
 
     this.scenario.timeline.forEach((event, i) => {
-      const { marker } = event;
-      const uid = this.uidFor(marker.id);
-      const removeNow = marker.until !== undefined && marker.until <= elapsed;
+      const uid = this.uidFor(idOf(event));
+      const until = untilOf(event);
+      const removeNow = until !== undefined && until <= elapsed;
       if (this.fired.has(i)) {
-        if (removeNow && !this.removedMarkers.has(i)) {
-          this.removedMarkers.add(i);
-          if (this.created.has(uid)) this.send(buildDelete(uid, marker.type, now, this.dataSync));
-          this.created.delete(uid);
+        if (removeNow && !this.removed.has(i)) {
+          this.removed.add(i);
+          this.takeDown(event, uid, now, elapsed);
+        } else if ("alert" in event && this.activeAlerts.has(uid)) {
+          const active = this.activeAlerts.get(uid)!;
+          if (now.getTime() - active.lastSent >= ALERT_REPEAT_SECONDS * 1000) this.sendAlert(event, uid, now, elapsed);
         }
         return;
       }
       if (event.at > elapsed) return;
       this.fired.add(i);
       // Jumped past both its appear and remove times: it never needs to be shown.
-      if (removeNow) return void this.removedMarkers.add(i);
+      if (removeNow) return void this.removed.add(i);
+      this.putUp(event, i, uid, now, elapsed);
+    });
+  }
+
+  /** Where an Actor is at `elapsed` (or where it will start, if it hasn't appeared yet). */
+  private actorAt(id: string, elapsed: number): { actor: Actor; position: LatLon } {
+    const actor = this.actorsById.get(id)!;
+    const state = actorStateAt(actor, elapsed, this.anchor, this.plans.get(id));
+    return { actor, position: state.visible ? state.position : resolve(actor.path.points[0], this.anchor) };
+  }
+
+  private putUp(event: TimelineEvent, index: number, uid: string, now: Date, elapsed: number): void {
+    const common = { time: now, staleAfter: MARKER_STALE_SECONDS, dataSync: this.dataSync };
+    if ("marker" in event) {
+      const { marker } = event;
       this.send(
         buildEvent({
+          ...common,
           uid,
           type: marker.type,
           how: "h-g-i-g-o",
-          time: now,
-          staleAfter: MARKER_STALE_SECONDS,
           position: resolve(marker.position, this.anchor),
           callsign: marker.callsign,
           remarks: marker.remarks,
-          dataSync: this.dataSync,
         }),
       );
       this.remember(uid, marker.type);
-    });
+    } else if ("route" in event) {
+      const { route } = event;
+      this.send(
+        buildRoute({
+          ...common,
+          uid,
+          name: route.name,
+          points: route.points.map((p) => ({ ...resolve(p, this.anchor), ...(p.name ? { name: p.name } : {}) })),
+          method: route.method,
+          direction: route.direction,
+          color: route.color,
+          remarks: route.remarks,
+        }),
+      );
+      this.remember(uid, "b-m-r");
+    } else if ("shape" in event) {
+      const { shape } = event;
+      const pts = shape.points.map((p) => resolve(p, this.anchor));
+      this.send(
+        buildShape({
+          ...common,
+          uid,
+          kind: shape.kind,
+          label: shape.label ?? "",
+          points: shape.kind === "rectangle" ? rectangleCorners(pts[0], pts[1]) : pts,
+          radius: shape.radius,
+          color: shape.color,
+          fill: shape.fill,
+          opacity: shape.opacity,
+          remarks: shape.remarks,
+        }),
+      );
+      this.remember(uid, SHAPE_TYPES[shape.kind]);
+    } else if ("alert" in event) {
+      this.sendAlert(event, uid, now, elapsed);
+    } else {
+      const { chat } = event;
+      const { actor, position } = this.actorAt(chat.from, elapsed);
+      this.send(
+        buildChat({
+          messageId: `${uid}.${index}`,
+          senderUid: this.uidFor(actor.id),
+          senderType: actor.type,
+          callsign: actor.callsign,
+          text: chat.text,
+          position,
+          time: now,
+          dataSync: this.dataSync,
+        }),
+      );
+    }
+  }
+
+  private sendAlert(event: Extract<TimelineEvent, { alert: unknown }>, uid: string, now: Date, elapsed: number, cancel = false): void {
+    const { actor, position } = this.actorAt(event.alert.actor, elapsed);
+    this.send(
+      buildAlert(
+        {
+          uid,
+          kind: event.alert.kind,
+          actorUid: this.uidFor(actor.id),
+          actorType: actor.type,
+          callsign: actor.callsign,
+          position,
+          time: now,
+          staleAfter: ALERT_STALE_SECONDS,
+          dataSync: this.dataSync,
+        },
+        { cancel },
+      ),
+    );
+    if (cancel) this.activeAlerts.delete(uid);
+    else this.activeAlerts.set(uid, { lastSent: now.getTime(), index: this.scenario.timeline.indexOf(event) });
+  }
+
+  private takeDown(event: TimelineEvent, uid: string, now: Date, elapsed: number): void {
+    if ("alert" in event) {
+      if (this.activeAlerts.has(uid)) this.sendAlert(event, uid, now, elapsed, true);
+      return;
+    }
+    const type = this.created.get(uid);
+    if (type !== undefined) this.send(buildDelete(uid, type, now, this.dataSync));
+    this.created.delete(uid);
   }
 
   /**
    * Jump forward to `target` seconds. Lasting Events that were skipped (Actor positions,
    * markers) are applied, so TAK Clients end up as if the Run had played through.
-   * Momentary Events (Chat Messages; none exist yet) that were skipped must be dropped here.
+   * Momentary Events (Chat Messages) that were skipped are dropped, so a burst of old
+   * messages doesn't land on everyone at once.
    */
   jumpTo(target: number, now: Date): void {
+    this.scenario.timeline.forEach((e, i) => {
+      if ("chat" in e && e.at < target) this.fired.add(i);
+    });
     this.advanceTo(target, now);
   }
 
@@ -152,7 +260,7 @@ export class Run {
   get complete(): boolean {
     return (
       this.fired.size === this.scenario.timeline.length &&
-      this.scenario.timeline.every((e, i) => e.marker.until === undefined || this.removedMarkers.has(i)) &&
+      this.scenario.timeline.every((e, i) => untilOf(e) === undefined || this.removed.has(i)) &&
       this.scenario.actors.every((a) => this.finishedActors.has(a.id) || !["disappear", "stale"].includes(a.path.end))
     );
   }
@@ -165,6 +273,9 @@ export class Run {
 
   /** End the Run and remove everything it put onto TAK Clients. Returns the uids removed. */
   reset(now: Date): string[] {
+    for (const [uid, { index }] of this.activeAlerts) {
+      this.sendAlert(this.scenario.timeline[index] as Extract<TimelineEvent, { alert: unknown }>, uid, now, 0, true);
+    }
     const removed = [...this.created.keys()];
     for (const [uid, type] of this.created) this.send(buildDelete(uid, type, now, this.dataSync));
     this.created.clear();
