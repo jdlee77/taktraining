@@ -68,6 +68,8 @@ On a TAK Client connected to the same server, pan to the Anchor. You should see 
 
 A web app for building Scenarios on a laptop or a tablet. Open `builder.html` from the Builder zip in Chrome, Edge, Safari or Firefox; it needs the internet only for map tiles. Your work is saved as a draft in that browser as you go.
 
+To host it, run `npm run build:pages` and publish `dist/pages/index.html` on any static web host, such as GitHub Pages. It's a single file with everything inlined. Drafts stay in each person's own browser.
+
 1. Name the Scenario at the top. Under **Scenario**, choose **Fixed** (plays where you build it; use this when Paths follow roads) or **Relocatable** (placed by the Presenter around an Anchor, ⌖).
 2. Under **Items**, tap **Add Actor** and pick a symbol: search ("drone", "helicopter", "infantry", "ambulance"), or browse every MIL-STD-2525C symbol by kind (air, ground, sea, subsurface, special operations, space), plus ATAK's own markers. Choose the Affiliation (friendly, hostile, neutral, unknown) at the top.
 3. **Draw** the Actor's Path with a finger, stylus or mouse; two fingers pan and zoom. The stroke becomes waypoints (within 5 m for ground Actors, 50 m for air; the detail slider changes this). Or use **Tap points**.
@@ -101,6 +103,7 @@ npm test           # unit tests plus end-to-end tests against a stand-in TAK Ser
 npm run typecheck
 npm run build:web -- /tmp/www   # build the console; open /tmp/www/index.html for a simulated server
 npm run build:builder           # build the Scenario Builder into dist/builder; open builder.html
+npm run build:pages             # the Builder as one self-contained dist/pages/index.html, for GitHub Pages
 npm run symbols                 # regenerate src/builder/symbols.json from the 2525C tables
 ```
 
