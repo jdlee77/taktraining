@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Scenario Builder · TAK Training</title>
+  <link rel="stylesheet" href="leaflet.css">
+  <link rel="stylesheet" href="builder.css">
+</head>
+<body>
+  <header>
+    <h1><span class="brand">TAK Training</span> Scenario Builder</h1>
+    <input id="scenario-name" aria-label="Scenario name" placeholder="Scenario name">
+    <div class="toolbar">
+      <button id="drafts" class="secondary" title="Your drafts, a new Scenario, or the sample">Drafts</button>
+      <label class="button secondary" title="Open a Scenario zip to edit it">Open zip<input id="open-zip" type="file" accept=".zip,application/zip" hidden></label>
+      <button id="undo" class="secondary icon" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+      <button id="redo" class="secondary icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+      <button id="issues-button" class="secondary" aria-expanded="false">Issues <span id="issue-count" class="count">0</span></button>
+      <button id="settings" class="secondary icon" title="Map and units" aria-label="Settings">⚙</button>
+      <button id="export">Export zip</button>
+    </div>
+  </header>
+
+  <div id="issues-panel" class="popover" hidden>
+    <h2>Issues</h2>
+    <p class="muted">Errors stop the Scenario being exported. Warnings are worth a look. Click one to select what it's about.</p>
+    <ul id="issues"></ul>
+  </div>
+
+  <main>
+    <aside>
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="scenario" aria-selected="true">Scenario</button>
+        <button role="tab" data-tab="items" aria-selected="false">Items</button>
+        <button role="tab" data-tab="selected" aria-selected="false">Selected</button>
+      </nav>
+
+      <div id="tab-scenario" class="tab">
+        <section>
+          <label class="field">Description<textarea id="description" rows="3" placeholder="What Participants will see happen"></textarea></label>
+          <fieldset class="field">
+            <legend>Placement</legend>
+            <label class="radio"><input type="radio" name="placement" value="fixed"> <span><b>Fixed</b>: plays where you build it. Use this when Paths follow real roads.</span></label>
+            <label class="radio"><input type="radio" name="placement" value="relocatable"> <span><b>Relocatable</b>: the Presenter places it anywhere, around an Anchor.</span></label>
+          </fieldset>
+          <div id="anchor-row" class="row" hidden>
+            <p id="anchor-note" class="muted"></p>
+            <button id="place-anchor" class="secondary">Place Anchor</button>
+          </div>
+        </section>
+        <section>
+          <h2>Sides</h2>
+          <p class="muted">Your own groups, such as "Convoy" or "OPFOR". They colour Paths here and aren't sent to TAK.</p>
+          <ul id="sides" class="plain"></ul>
+          <button id="add-side" class="secondary">Add Side</button>
+        </section>
+        <section>
+          <h2>Cues</h2>
+          <p class="muted">Points the Presenter can jump forward to.</p>
+          <ul id="cues" class="plain"></ul>
+          <button id="add-cue" class="secondary">Add Cue at the playhead</button>
+        </section>
+      </div>
+
+      <div id="tab-items" class="tab" hidden>
+        <section>
+          <div class="row">
+            <button id="add-actor">Add Actor</button>
+            <button id="add-marker" class="secondary">Add marker</button>
+          </div>
+          <label class="field">Show<select id="side-filter"></select></label>
+          <ul id="items" class="items"></ul>
+        </section>
+      </div>
+
+      <div id="tab-selected" class="tab" hidden>
+        <section id="nothing-selected">
+          <p class="muted">Select an Actor, marker or Cue on the map, the timeline or the Items list.</p>
+        </section>
+        <div id="editor"></div>
+      </div>
+    </aside>
+
+    <div id="map-wrap">
+      <div id="map"></div>
+      <div id="draw-overlay" hidden></div>
+      <div class="map-tools" role="toolbar" aria-label="Map tools">
+        <button data-tool="select" class="secondary" title="Select and drag">Select</button>
+        <button data-tool="draw" class="secondary" title="Draw the selected Actor's Path with a finger, stylus or mouse. Two fingers pan and zoom.">Draw</button>
+        <button data-tool="tap" class="secondary" title="Tap the map to add waypoints to the selected Actor's Path">Tap points</button>
+      </div>
+      <p id="hint" class="hint" hidden></p>
+    </div>
+  </main>
+
+  <footer id="timeline">
+    <div class="timeline-bar">
+      <button id="play" class="secondary icon" aria-label="Play preview">▶</button>
+      <select id="play-speed" aria-label="Preview speed">
+        <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
+        <option value="10" selected>10×</option><option value="30">30×</option>
+      </select>
+      <span id="clock" class="clock">+00:00 / +00:00</span>
+      <button id="cue-here" class="secondary">+ Cue here</button>
+      <span class="spacer"></span>
+      <div class="segmented" role="radiogroup" aria-label="Timeline view">
+        <label><input type="radio" name="tl-view" value="lanes" checked><span>Lanes</span></label>
+        <label><input type="radio" name="tl-view" value="list"><span>List</span></label>
+      </div>
+    </div>
+    <div id="lanes" class="lanes">
+      <div class="lane ruler"><span class="lane-label"></span><div id="ruler" class="track"></div></div>
+      <div id="lane-rows"></div>
+      <div id="playhead" class="playhead"></div>
+    </div>
+    <ol id="event-list" class="event-list" hidden></ol>
+  </footer>
+
+  <dialog id="symbol-dialog">
+    <form method="dialog" class="dialog-body">
+      <h2 id="symbol-title">Choose a symbol</h2>
+      <div id="symbol-affiliation"></div>
+      <input id="symbol-search" type="search" placeholder="Search: drone, helicopter, infantry, ambulance…" autocomplete="off">
+      <div class="row">
+        <select id="symbol-dimension" aria-label="Kind"></select>
+        <input id="symbol-raw" placeholder="Or a CoT type, e.g. a-f-G-U-C" aria-label="CoT type" autocomplete="off" spellcheck="false">
+      </div>
+      <ul id="symbol-results" class="symbol-grid"></ul>
+      <div class="row end">
+        <button value="cancel" class="secondary">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="drafts-dialog">
+    <form method="dialog" class="dialog-body">
+      <h2>Drafts</h2>
+      <p class="muted">Drafts are kept in this browser. Export a zip to keep or share a Scenario.</p>
+      <ul id="draft-list" class="plain"></ul>
+      <div class="row">
+        <button id="new-draft" value="new">New Scenario</button>
+        <button id="sample-draft" value="sample" class="secondary">Open the sample</button>
+        <button value="cancel" class="secondary">Close</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog">
+    <form method="dialog" class="dialog-body">
+      <h2>Settings</h2>
+      <label class="field">Map tiles URL<input id="tile-url" spellcheck="false" placeholder="https://tile.openstreetmap.org/{z}/{x}/{y}.png"></label>
+      <p class="muted">Any XYZ tile service, such as satellite imagery, using {z}, {x} and {y}. Leave empty for OpenStreetMap.</p>
+      <label class="field">Map attribution<input id="tile-attribution" placeholder="© OpenStreetMap contributors"></label>
+      <label class="field">Speeds in<select id="unit">
+        <option value="auto">Each Actor's usual unit (knots in the air and at sea)</option>
+        <option value="km/h">km/h</option><option value="mph">mph</option><option value="kn">knots</option><option value="m/s">m/s</option>
+      </select></label>
+      <div class="row end">
+        <button value="cancel" class="secondary">Cancel</button>
+        <button id="save-settings" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="builder.js"></script>
+</body>
+</html>

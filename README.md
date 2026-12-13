@@ -2,6 +2,8 @@
 
 Plays scripted **Scenarios** into a TAK Server so that people holding TAK Clients (ATAK, CloudTAK, other TAK-aware clients) can see what TAK can do. See [CONTEXT.md](CONTEXT.md) for the vocabulary and [docs/adr](docs/adr) for key decisions.
 
+Build Scenarios in the **Scenario Builder** (below), export them as a zip, and import that into the Presenter app.
+
 There are two ways to run Scenarios:
 
 - **The Presenter app**: an Android app for the Presenter's tablet. Enroll it with your TAK Server by scanning a QR code, pick a Scenario, set the Anchor, then Start and Reset.
@@ -62,14 +64,33 @@ Add `--insecure` if the server's certificate is self-signed or doesn't match its
 
 On a TAK Client connected to the same server, pan to the Anchor. You should see **ALPHA-1** driving a 600 m square, a **RALLY POINT** after 5 s and **OBJ GOLD** after 1 minute. Type `reset` (or press Ctrl+C) and they disappear from every TAK Client.
 
-## Writing a Scenario
+## The Scenario Builder
+
+A web app for building Scenarios on a laptop or a tablet. Open `builder.html` from the Builder zip in Chrome, Edge, Safari or Firefox; it needs the internet only for map tiles. Your work is saved as a draft in that browser as you go.
+
+1. Name the Scenario at the top. Under **Scenario**, choose **Fixed** (plays where you build it; use this when Paths follow roads) or **Relocatable** (placed by the Presenter around an Anchor, ⌖).
+2. Under **Items**, tap **Add Actor** and pick a symbol: search ("drone", "helicopter", "infantry", "ambulance"), or browse every MIL-STD-2525C symbol by kind (air, ground, sea, subsurface, special operations, space), plus ATAK's own markers. Choose the Affiliation (friendly, hostile, neutral, unknown) at the top.
+3. **Draw** the Actor's Path with a finger, stylus or mouse; two fingers pan and zoom. The stroke becomes waypoints (within 5 m for ground Actors, 50 m for air; the detail slider changes this). Or use **Tap points**.
+4. Adjust it: drag waypoints, tap the Path to add one, long-press (or right-click) one to delete it. To redraw part of a Path, draw from one waypoint to another; to extend it, start drawing at its end.
+5. Under **Selected**, set when the Actor appears, its speed (km/h, or knots in the air and at sea; change units in ⚙), a different speed from any waypoint on, waits at waypoints, and what happens at the end (hold, disappear, go stale, loop, or reverse back to the start). Give it a Team Role and colour to show it as a TAK user, and a Side to group and colour it while building.
+6. **Add marker**, then tap the map. Set when it appears and, if you like, when it's removed.
+7. The **timeline** at the bottom shows one lane per item: drag bars to change times, drag the ruler to move the playhead, and press ▶ to preview. **+ Cue here** adds a Cue at the playhead. **List** shows every event in order.
+8. **Issues** lists errors (which stop export) and warnings. **Export zip** downloads the Scenario; in the Presenter app, tap **Import Scenario (.zip)**. **Open zip** edits an exported Scenario again.
+
+Undo and redo with ↶ ↷ (or Ctrl+Z, Ctrl+Shift+Z). Space plays and pauses the preview. Under ⚙ you can use another map, such as satellite imagery, with any `{z}/{x}/{y}` tile URL.
+
+Not in the Builder yet: altitude, orbits and arrival times for air Actors; Followers and convoys; Routes, Shapes, Alerts and Chat Messages; snap-to-road; KML/GPX import; the Build screen on the tablet and Test Run.
+
+## Writing a Scenario by hand
 
 Each Scenario is a folder holding `scenario.yaml`. See [scenarios/convoy-demo/scenario.yaml](scenarios/convoy-demo/scenario.yaml).
 
+- `version: 2` is the current format. Files without it (format 1) are still read. A file from a newer Builder says the app needs updating.
 - `placement: relocatable` uses `{ east, north }` positions in metres from the Anchor. `placement: fixed` uses `{ lat, lon }`.
-- `actors` move along `route.waypoints` at `route.speed` (m/s). `end` says what happens after the last waypoint: `hold` (keep reporting), `disappear` (removed from maps) or `stale` (stops reporting and greys out after 30 s).
-- `timeline` events fire at `at` (`"+MM:SS"`, `"+HH:MM:SS"` or seconds). For now, the only event type is `marker`.
+- Each of the `actors` has a CoT `type`, an optional `appear` time, an optional `team: { role, color }` and a `path`: a `speed` (m/s), `points` (any point can set a new `speed` from there on, and a `wait` in seconds), and an `end`: `hold`, `disappear`, `stale` (stops reporting and greys out), `loop` or `reverse`. Format 1's `route: { speed, waypoints }` is still read.
+- `timeline` events fire at `at` (`"+MM:SS"`, `"+HH:MM:SS"` or seconds). For now, the only event type is `marker`, which can be removed again at `until`.
 - `cues` are named points (`name`, `at`) the Presenter can jump forward to.
+- `builder` holds the Builder's own settings (Sides, the design Anchor). Playing ignores it.
 
 ## Development
 
@@ -77,6 +98,8 @@ Each Scenario is a folder holding `scenario.yaml`. See [scenarios/convoy-demo/sc
 npm test           # unit tests plus end-to-end tests against a stand-in TAK Server
 npm run typecheck
 npm run build:web -- /tmp/www   # build the console; open /tmp/www/index.html for a simulated server
+npm run build:builder           # build the Scenario Builder into dist/builder; open builder.html
+npm run symbols                 # regenerate src/builder/symbols.json from the 2525C tables
 ```
 
 Building the app needs the Android SDK (platform 36) and JDK 17+:
@@ -92,6 +115,6 @@ The app is a WebView around the console in `src/app` (the same engine as the com
 
 ## Not built yet
 
-Other event types (routes, shapes, alerts, chat); saved Anchor locations; onboarding for Participants; the Embedded Server; and recording Scenarios.
+Other event types (Routes, Shapes, Alerts, Chat Messages) and the rest of the Scenario Builder (see above); saved Anchor locations; onboarding for Participants; the Embedded Server; and recording Scenarios.
 
 **Not yet checked on a real TAK Server or tablet.** The engine, console and Data Sync calls are tested against stand-in servers. The Android native code (enrollment, keystore, TLS) compiles, but hasn't run on a device yet.

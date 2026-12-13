@@ -31,9 +31,14 @@ export interface SymbolEntry {
   parents: string;
 }
 
+const tables: SymbolEntry[] = (data.symbols as [string, string, string, string][]).map(([dimension, fn, name, parents]) => ({ dimension, fn, name, parents }));
+
+/** Every symbol, with a plain frame ("Air (any)") first for each kind that the tables don't give one. */
 export const CATALOGUE: SymbolEntry[] = [
-  ...Object.entries(DIMENSIONS).map(([dimension, name]) => ({ dimension, fn: "", name: `${name} (any)`, parents: "" })),
-  ...(data.symbols as [string, string, string, string][]).map(([dimension, fn, name, parents]) => ({ dimension, fn, name, parents })),
+  ...Object.entries(DIMENSIONS)
+    .filter(([dimension]) => !tables.some((s) => s.dimension === dimension && s.fn === ""))
+    .map(([dimension, name]) => ({ dimension, fn: "", name: `${name} (any)`, parents: "" })),
+  ...tables,
 ];
 
 /** ATAK's own markers, which aren't 2525 symbols. */
