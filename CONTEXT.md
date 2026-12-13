@@ -11,8 +11,20 @@ A scripted timeline of timed events that, when played, put content (units, marke
 _Avoid_: Demo, exercise, script, mission
 
 **Actor**:
-A simulated entity in a Scenario, with an identity (callsign, type, affiliation) and movement over time. Never a real person.
+A simulated entity in a Scenario, on the ground, at sea or in the air, with an identity (callsign, symbol, Affiliation) and movement over time. Never a real person.
 _Avoid_: Bot, sim unit, track, entity
+
+**Affiliation**:
+Whether an Actor or marker is friendly, hostile, neutral or unknown. It sets the frame and colour of its symbol on TAK Clients.
+_Avoid_: Side (which is the Author's grouping), team, force
+
+**Team Role**:
+The ATAK team role (Team Member, Team Lead, HQ, Sniper, Medic, Forward Observer, RTO, K9) and team colour an Actor shows, so that it looks like a person carrying a TAK device. Optional.
+_Avoid_: Role (on its own: ambiguous with Side)
+
+**Side**:
+The Author's own grouping of a Scenario's content, such as "Convoy", "QRF" or "OPFOR scouts", for finding and colouring things while building. It is not sent to TAK Clients.
+_Avoid_: Team (taken by Team Role), faction, force, Affiliation
 
 **Cue**:
 A named point in a Scenario's timeline that the Presenter can jump forward to.
@@ -29,6 +41,10 @@ _Avoid_: Stateful event, persistent event
 **Momentary Event**:
 A timeline event that only matters when it happens (an alert, a chat message). When a Cue jump skips one, it is dropped.
 _Avoid_: Transient event, notification
+
+**Scenario Builder**:
+Where an Author builds, previews and checks a Scenario, then exports it as a file the Presenter app imports.
+_Avoid_: Editor, designer, studio
 
 ### Playing
 
@@ -49,6 +65,10 @@ Removing everything in a Scenario's Data Sync from TAK Clients and from the Data
 _Avoid_: Purge, wipe, Reset (which ends a live Run)
 
 ### People and devices
+
+**Author**:
+The person who builds a Scenario in the Scenario Builder. Often the same person as the Presenter, wearing a different hat.
+_Avoid_: Creator, designer, editor, admin
 
 **Presenter**:
 The person who runs a Scenario for an audience.
