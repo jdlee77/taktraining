@@ -44,14 +44,18 @@ export function findIssues(d: Draft): Issue[] {
     }
   }
 
+  const byId = new Map(d.actors.map((a) => [a.id, a]));
   for (const a of d.actors) {
-    if (!a.path.points.length) error(`${a.callsign} has no Path: draw one or tap the map to place it.`, a.id);
-    const limit = speedLimitFor(parseCotType(a.type)?.dimension);
-    const speeds = [a.path.speed, ...a.path.points.map((p) => p.speed ?? 0)];
-    const fastest = Math.max(...speeds);
-    if (fastest > limit) {
-      warn(`${a.callsign} moves at ${Math.round(toUnit(fastest, "km/h"))} km/h, which is too fast for its kind.`, a.id);
+    if (a.follow) {
+      const leader = byId.get(a.follow.actor);
+      if (!leader) error(`${a.callsign} follows an Actor that's been deleted.`, a.id);
+      else if (leadsBackTo(a, byId)) error(`${a.callsign} and ${leader.callsign} follow each other round in a circle.`, a.id);
+      continue;
     }
+    if (!a.path.points.length) error(`${a.callsign} has no Path: draw one or tap the map to place it.`, a.id);
+    a.path.points.forEach((p, i) => {
+      if (p.alt !== undefined && p.alt < 0) warn(`${a.callsign} is below sea level at waypoint ${i + 1}.`, a.id);
+    });
   }
 
   for (const m of d.markers) {
@@ -74,6 +78,21 @@ export function findIssues(d: Draft): Issue[] {
     error(`This draft can't be played: ${(err as Error).message}`);
     return issues;
   }
+  for (const a of scenario.actors) {
+    const plan = planPath(a, undefined);
+    const own = d.actors.find((x) => x.id === a.id)!;
+    for (const i of plan.impossibleArrivals) {
+      error(`${a.callsign} can't reach waypoint ${i + 1} by ${formatOffset(a.path.points[i].arrive!)}: that's too soon.`, own.follow ? own.follow.actor : a.id);
+    }
+    if (own.follow) continue; // its leader's speeds are checked already
+    const limit = speedLimitFor(parseCotType(a.type)?.dimension);
+    const fastest = Math.max(0, ...plan.stretches.map((st) => st.speed));
+    if (fastest > limit) {
+      warn(`${a.callsign} moves at ${Math.round(toUnit(fastest, "km/h"))} km/h, which is too fast for its kind.`, a.id);
+    }
+  }
+  if (issues.some((i) => i.level === "error")) return issues;
+
   const actorsEnd = Math.max(0, ...scenario.actors.map((a) => a.appear + planPath(a, undefined).duration), ...scenario.timeline.map((e) => Math.max(e.at, e.marker.until ?? 0)));
   for (const c of d.cues) {
     if (c.at > actorsEnd) error(`The Cue "${c.name}" is after everything has finished (${formatOffset(actorsEnd)}).`, c.id);
@@ -100,4 +119,14 @@ export function findIssues(d: Draft): Issue[] {
     reached = Math.max(reached, end);
   }
   return issues;
+}
+
+/** True if following `a`'s leaders leads back to `a`. */
+function leadsBackTo(a: Draft["actors"][number], byId: Map<string, Draft["actors"][number]>): boolean {
+  const seen = new Set([a.id]);
+  for (let x = a.follow && byId.get(a.follow.actor); x; x = x.follow && byId.get(x.follow.actor)) {
+    if (seen.has(x.id)) return true;
+    seen.add(x.id);
+  }
+  return false;
 }

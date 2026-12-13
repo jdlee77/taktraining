@@ -169,6 +169,50 @@ describe("issues", () => {
   });
 });
 
+describe("air Actors, timing and convoys", () => {
+  function airDraft(): Draft {
+    const d = sampleDraft();
+    d.actors[1].path.points[0].alt = 150;
+    d.actors[1].path.points[1].orbit = { radius: 300, duration: 120, direction: "counterclockwise" };
+    d.actors[0].path.points[2].arrive = 200;
+    d.actors.push({ id: "two", callsign: "TWO", type: "a-f-G-E-V", appear: 0, follow: { actor: "lead", delay: 6 }, path: { speed: 1, end: "hold", points: [] } });
+    return d;
+  }
+
+  it("export in format 3 and open again unchanged", () => {
+    const d = airDraft();
+    const yaml = toYaml(d);
+    expect(yaml).toContain("version: 3");
+    expect(yaml).toContain("follow:\n      actor: lead\n      delay: 6");
+    const s = parseScenario(yaml);
+    expect(s.actors[2]).toMatchObject({ appear: 36, follow: { actor: "lead", delay: 6 } });
+    expect(s.actors[1].path.points[1].orbit).toEqual({ radius: 300, duration: 120, direction: "counterclockwise" });
+    const back = fromScenario(s, home);
+    expect(back.actors[2].path.points).toEqual([]);
+    expect(back.actors[2].follow).toEqual({ actor: "lead", delay: 6 });
+    expect(back.actors[0].path.points[2].arrive).toBe(200);
+    expect(toYaml({ ...back, id: d.id, updated: d.updated, cues: back.cues.map((c, i) => ({ ...c, id: d.cues[i].id })) })).toBe(yaml);
+    expect(findIssues(d)).toEqual([]);
+  });
+
+  it("flags Followers without a leader or in a circle, arrivals that are too soon, and flying below sea level", () => {
+    const d = airDraft();
+    d.actors[1].path.points[2].alt = -10;
+    d.actors[0].path.points[2].arrive = 40;
+    let text = findIssues(d).map((i) => `${i.level}: ${i.message} [${i.itemId}]`).join("\n");
+    expect(text).toMatch(/error: LEAD can't reach waypoint 3 by \+00:40: that's too soon. \[lead\]/);
+    expect(text).toMatch(/warning: RAVEN is below sea level at waypoint 3/);
+
+    const circle = airDraft();
+    circle.actors[0].follow = { actor: "two", delay: 3 };
+    text = findIssues(circle).map((i) => i.message).join("\n");
+    expect(text).toMatch(/LEAD and TWO follow each other round in a circle/);
+    const orphan = airDraft();
+    orphan.actors[2].follow = { actor: "gone", delay: 3 };
+    expect(findIssues(orphan)[0].message).toMatch(/TWO follows an Actor that's been deleted/);
+  });
+});
+
 describe("undo", () => {
   it("steps back and forward through changes", () => {
     const h = new History<{ n: number }>();

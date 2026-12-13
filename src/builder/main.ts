@@ -7,7 +7,7 @@ import { readScenarioZip, writeScenarioZip } from "../zip.ts";
 import sampleYaml from "../../scenarios/convoy-demo/scenario.yaml";
 import {
   allIds, folderName, fromScenario, newDraft, randomId, toPreviewScenario, toYaml, uniqueId,
-  type Draft, type DraftActor, type DraftMarker, type DraftPoint,
+  type Draft, type DraftActor, type DraftMarker, type DraftOrbit, type DraftPoint,
 } from "./draft.ts";
 import { History } from "./history.ts";
 import { colorForType, iconFor, iconImage } from "./icons.ts";
@@ -82,6 +82,8 @@ let issues: Issue[] = [];
 let sideFilter = "all";
 /** How closely a drawn Path follows the stroke: 1 is the default tolerance, smaller is closer. */
 let detail = 1;
+/** The waypoint being edited, of the selected Actor. */
+let selectedPoint: number | null = null;
 
 function initialDraft(): Draft {
   const drafts = loadDrafts();
@@ -117,6 +119,14 @@ function loadDraft(d: Draft, fit = true) {
 
 const actorById = (id: string) => draft.actors.find((a) => a.id === id);
 const markerById = (id: string) => draft.markers.find((m) => m.id === id);
+const FEET = 3.28084;
+/** The Actor as it will run: Followers have their leader's Path and appear time. */
+const previewActor = (id: string) => preview?.actors.find((x) => x.id === id);
+/** Where an Actor starts, Followers included. */
+function startOf(id: string): LatLon | undefined {
+  const p = previewActor(id)?.path.points[0];
+  return p && "lat" in p ? { lat: p.lat, lon: p.lon } : undefined;
+}
 const selectedActor = () => (selection?.kind === "actor" ? actorById(selection.id) : undefined);
 const sideColor = (sideId?: string) => draft.sides.find((s) => s.id === sideId)?.color;
 const itemColor = (item: { side?: string; type: string }) => sideColor(item.side) ?? colorForType(item.type);
@@ -128,12 +138,13 @@ function unitFor(type: string): SpeedUnit {
 }
 
 function select(sel: Selection, { showEditor = true, pan = false } = {}) {
+  if (sel?.kind !== selection?.kind || sel?.id !== selection?.id) selectedPoint = null;
   selection = sel;
   if (tool !== "select" && !(sel?.kind === "actor" && (tool === "draw" || tool === "tap"))) setTool("select");
   if (showEditor && sel) showTab("selected");
   refresh();
   if (pan && sel) {
-    const p = sel.kind === "actor" ? actorById(sel.id)?.path.points[0] : sel.kind === "marker" ? markerById(sel.id) : undefined;
+    const p = sel.kind === "actor" ? startOf(sel.id) : sel.kind === "marker" ? markerById(sel.id) : undefined;
     if (p && !map.getBounds().contains([p.lat, p.lon])) map.panTo([p.lat, p.lon]);
     if (sel.kind === "cue") {
       const cue = draft.cues.find((c) => c.id === sel.id);
@@ -374,7 +385,9 @@ function renderItems() {
   const markers = draft.markers.filter(shownBySide);
   $("items").replaceChildren(
     h("li", { class: "item-group" }, `Actors (${actors.length})`),
-    ...actors.map((a) => row("actor", a, `${findSymbol(a.type)?.name ?? describeType(a.type)} · appears ${fmt(a.appear)} · ${a.path.points.length} waypoint${a.path.points.length === 1 ? "" : "s"}`)),
+    ...actors.map((a) => row("actor", a, `${findSymbol(a.type)?.name ?? describeType(a.type)} · ${a.follow
+      ? `follows ${actorById(a.follow.actor)?.callsign ?? "?"}, ${fmt(a.follow.delay)} behind`
+      : `appears ${fmt(a.appear)} · ${a.path.points.length} waypoint${a.path.points.length === 1 ? "" : "s"}`}`)),
     h("li", { class: "item-group" }, `Markers (${markers.length})`),
     ...markers.map((m) => row("marker", m, `${describeType(m.type)} · ${fmt(m.at)}${m.until !== undefined ? ` to ${fmt(m.until)}` : ""}`)),
   );
@@ -527,59 +540,26 @@ function affiliationControl(current: string, onPick: (a: Affiliation) => void) {
   );
 }
 
+
+/** Actors `a` could follow: not itself, and none that (through others) follow it. */
+function possibleLeaders(a: DraftActor): DraftActor[] {
+  const followsA = (x: DraftActor): boolean => {
+    const seen = new Set<string>();
+    for (let y: DraftActor | undefined = x; y?.follow; y = actorById(y.follow.actor)) {
+      if (y.follow.actor === a.id) return true;
+      if (seen.has(y.id)) return false;
+      seen.add(y.id);
+    }
+    return false;
+  };
+  return draft.actors.filter((x) => x.id !== a.id && !followsA(x));
+}
+
 function actorEditor(a: DraftActor): Child[] {
   const unit = unitFor(a.type);
   const speedValue = (ms: number) => String(Number(toUnit(ms, unit).toFixed(1)));
   const plan = plans.get(a.id);
-  const arrivals = arrivalTimes(a, plan);
-  let inherited = a.path.speed;
-
-  const pointRows = a.path.points.map((p, i) => {
-    const showInherited = inherited;
-    if (p.speed !== undefined) inherited = p.speed;
-    return h("tr", {},
-      h("td", { class: "num" }, i + 1),
-      h("td", {}, i < a.path.points.length - 1 || a.path.end === "loop" || a.path.end === "reverse"
-        ? h("input", {
-            value: p.speed === undefined ? "" : speedValue(p.speed),
-            placeholder: speedValue(showInherited),
-            inputmode: "decimal",
-            "aria-label": `Speed from waypoint ${i + 1} in ${unit}`,
-            dataset: { key: `speed-${i}` },
-            onchange: (e: Event) => {
-              const v = (e.target as HTMLInputElement).value.trim();
-              const n = Number(v);
-              if (v && !(n > 0)) return toast("Speeds must be more than 0.", true);
-              changeItem<DraftActor>("actor", a.id, (x) => {
-                if (v) x.path.points[i].speed = fromUnit(n, unit);
-                else delete x.path.points[i].speed;
-              });
-            },
-          })
-        : h("span", { class: "muted" }, "end")),
-      h("td", {}, h("input", {
-        value: p.wait ? String(p.wait) : "",
-        placeholder: "0",
-        inputmode: "numeric",
-        "aria-label": `Seconds to wait at waypoint ${i + 1}`,
-        dataset: { key: `wait-${i}` },
-        onchange: (e: Event) => {
-          const t = readTime((e.target as HTMLInputElement).value || "0");
-          if (t === null) return toast('Waits are in seconds, or minutes like "2:00".', true);
-          changeItem<DraftActor>("actor", a.id, (x) => {
-            if (t > 0) x.path.points[i].wait = t;
-            else delete x.path.points[i].wait;
-          });
-        },
-      })),
-      h("td", { class: "arrive" }, arrivals[i] !== undefined ? fmt(arrivals[i]) : ""),
-      h("td", {}, h("button", {
-        class: "secondary small danger",
-        "aria-label": `Delete waypoint ${i + 1}`,
-        onclick: () => changeItem<DraftActor>("actor", a.id, (x) => x.path.points.splice(i, 1)),
-      }, "✕")),
-    );
-  });
+  const leaders = possibleLeaders(a);
 
   const endHelp: Record<PathEnd, string> = {
     hold: "Stay at the last waypoint",
@@ -589,91 +569,326 @@ function actorEditor(a: DraftActor): Child[] {
     reverse: "Go back along the Path to the start, then stay",
   };
 
-  return [
-    h("section", {}, h("h2", {}, "Actor"), ...identityFields("actor", a),
-      h("div", { class: "row" },
-        h("label", { class: "field" }, "Team Role", h("select", {
-          dataset: { key: "team-role" },
-          onchange: (e: Event) => changeItem<DraftActor>("actor", a.id, (x) => {
-            const role = (e.target as HTMLSelectElement).value;
-            if (!role) delete x.team;
-            else x.team = { role: role as (typeof TEAM_ROLES)[number], color: x.team?.color ?? "Cyan" };
-          }),
-        }, h("option", { value: "" }, "None"), ...TEAM_ROLES.map((r) => h("option", { value: r, selected: a.team?.role === r }, r)))),
-        h("label", { class: "field" }, "Team colour", h("select", {
-          disabled: !a.team,
-          dataset: { key: "team-color" },
-          onchange: (e: Event) => changeItem<DraftActor>("actor", a.id, (x) => x.team && (x.team.color = (e.target as HTMLSelectElement).value as (typeof TEAM_COLORS)[number])),
-        }, ...TEAM_COLORS.map((c) => h("option", { value: c, selected: (a.team?.color ?? "Cyan") === c }, c)))),
-      ),
-      a.team ? h("p", { class: "muted" }, "Shows in ATAK like a person carrying a TAK device, in the team's colour.") : null,
+  const identity = h("section", {}, h("h2", {}, "Actor"), ...identityFields("actor", a),
+    h("div", { class: "row" },
+      h("label", { class: "field" }, "Team Role", h("select", {
+        dataset: { key: "team-role" },
+        onchange: (e: Event) => changeItem<DraftActor>("actor", a.id, (x) => {
+          const role = (e.target as HTMLSelectElement).value;
+          if (!role) delete x.team;
+          else x.team = { role: role as (typeof TEAM_ROLES)[number], color: x.team?.color ?? "Cyan" };
+        }),
+      }, h("option", { value: "" }, "None"), ...TEAM_ROLES.map((r) => h("option", { value: r, selected: a.team?.role === r }, r)))),
+      h("label", { class: "field" }, "Team colour", h("select", {
+        disabled: !a.team,
+        dataset: { key: "team-color" },
+        onchange: (e: Event) => changeItem<DraftActor>("actor", a.id, (x) => x.team && (x.team.color = (e.target as HTMLSelectElement).value as (typeof TEAM_COLORS)[number])),
+      }, ...TEAM_COLORS.map((c) => h("option", { value: c, selected: (a.team?.color ?? "Cyan") === c }, c)))),
     ),
-    h("section", {}, h("h2", {}, "Timing and Path"),
-      h("div", { class: "row" },
-        h("label", { class: "field" }, "Appears at", timeInput(a.appear, "appear", (t) => changeItem<DraftActor>("actor", a.id, (x) => (x.appear = Math.max(0, t))))),
-        h("label", { class: "field" }, `Speed (${unit})`, h("input", {
-          value: speedValue(a.path.speed),
-          inputmode: "decimal",
-          dataset: { key: "speed" },
-          onchange: (e: Event) => {
-            const n = Number((e.target as HTMLInputElement).value);
-            if (!(n > 0)) return toast("Speeds must be more than 0.", true);
-            changeItem<DraftActor>("actor", a.id, (x) => (x.path.speed = fromUnit(n, unit)));
-          },
-        })),
-      ),
-      h("label", { class: "field" }, "At the end of the Path", h("select", {
-        dataset: { key: "end" },
-        onchange: (e: Event) => changeItem<DraftActor>("actor", a.id, (x) => (x.path.end = (e.target as HTMLSelectElement).value as PathEnd)),
-      }, ...PATH_ENDS.map((end) => h("option", { value: end, selected: a.path.end === end }, endHelp[end])))),
-      h("div", { class: "row" },
-        h("button", { class: "secondary", "aria-pressed": String(tool === "draw"), onclick: () => setTool(tool === "draw" ? "select" : "draw") }, "Draw"),
-        h("button", { class: "secondary", "aria-pressed": String(tool === "tap"), onclick: () => setTool(tool === "tap" ? "select" : "tap") }, "Tap points"),
-        h("button", {
-          class: "secondary danger",
-          disabled: !a.path.points.length,
-          onclick: () => changeItem<DraftActor>("actor", a.id, (x) => (x.path.points = [])),
-        }, "Clear Path"),
-      ),
-      h("label", { class: "field" }, `Drawing detail: waypoints within ${Math.round(toleranceFor(a))} m of your stroke`,
-        h("input", {
-          type: "range",
-          min: "0.2",
-          max: "4",
-          step: "0.1",
-          value: String(2.2 - detail),
-          dataset: { key: "detail" },
-          oninput: (e: Event) => {
-            detail = 2.2 - Number((e.target as HTMLInputElement).value);
-            (e.target as HTMLElement).parentElement!.firstChild!.textContent = `Drawing detail: waypoints within ${Math.round(toleranceFor(a))} m of your stroke`;
-          },
-        })),
-      a.path.points.length
-        ? h("table", { class: "points" },
-            h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, `Speed (${unit})`), h("th", {}, "Wait (s)"), h("th", {}, "Arrives"), h("th", {}))),
-            h("tbody", {}, ...pointRows),
-          )
-        : h("p", { class: "muted" }, "No Path yet. Draw it on the map, or use Tap points."),
-      h("p", { class: "muted" }, "Leave a speed empty to keep the one before it. Drag waypoints on the map; tap the Path to add one; long-press (or right-click) one to delete it."),
+    a.team ? h("p", { class: "muted" }, "Shows in ATAK like a person carrying a TAK device, in the team's colour.") : null,
+  );
+
+  const movement = h("section", {}, h("h2", {}, "Movement"),
+    h("label", { class: "field" }, "Moves", h("select", {
+      dataset: { key: "follow" },
+      onchange: (e: Event) => {
+        const leaderId = (e.target as HTMLSelectElement).value;
+        changeItem<DraftActor>("actor", a.id, (x) => {
+          if (!leaderId) {
+            // Stop following: keep the leader's Path as its own, so nothing jumps.
+            const own = previewActor(x.id);
+            if (own) {
+              x.appear = own.appear;
+              x.path = { speed: own.path.speed, end: own.path.end, points: own.path.points.map((p) => ({ ...(p as DraftPoint) })) };
+            }
+            delete x.follow;
+          } else {
+            x.follow = { actor: leaderId, delay: x.follow?.delay ?? defaultDelay(actorById(leaderId)!, 50) };
+            x.path.points = [];
+          }
+        });
+      },
+    }, h("option", { value: "" }, "Along its own Path"),
+      ...leaders.map((l) => h("option", { value: l.id, selected: a.follow?.actor === l.id }, `Following ${l.callsign}`)))),
+  );
+
+  if (a.follow) {
+    const leader = actorById(a.follow.actor);
+    const speed = leader ? (plans.get(leader.id)?.legSpeeds[0] ?? leader.path.speed) : 0;
+    movement.append(
+      h("label", { class: "field" }, "Seconds behind its leader", h("input", {
+        value: String(a.follow.delay),
+        inputmode: "decimal",
+        dataset: { key: "delay" },
+        onchange: (e: Event) => {
+          const n = Number((e.target as HTMLInputElement).value);
+          if (!(n >= 0)) return toast("Enter a number of seconds.", true);
+          changeItem<DraftActor>("actor", a.id, (x) => x.follow && (x.follow.delay = n));
+        },
+      })),
+      h("p", { class: "muted" }, `About ${Math.round(a.follow.delay * speed)} m behind ${leader?.callsign ?? "its leader"} at the start. It drives the same Path, waits where its leader waits, and appears ${fmt(a.follow.delay)} after it.`),
+    );
+    return [identity, movement, actionsSection("actor", a.id)];
+  }
+
+  const arrivals = arrivalTimes(a.id);
+  let inherited = a.path.speed;
+  const pointRows = a.path.points.map((p, i) => {
+    const speedHere = (inherited = p.speed ?? inherited);
+    const leg = plan?.legSpeeds[i];
+    const bits = [
+      i < a.path.points.length - 1 ? `${speedValue(leg ?? speedHere)} ${unit}${p.arrive !== undefined || (leg !== undefined && Math.abs(leg - speedHere) > 0.01) ? " (to arrive on time)" : ""}` : "",
+      p.wait ? `wait ${fmt(p.wait)}` : "",
+      p.orbit ? `orbit ${Math.round(p.orbit.radius)} m for ${fmt(p.orbit.duration)}` : "",
+      p.alt !== undefined ? `${Math.round(p.alt * FEET)} ft` : "",
+    ].filter(Boolean);
+    return h("tr", {
+      class: selectedPoint === i ? "current" : "",
+      onclick: () => selectPoint(i),
+      tabindex: "0",
+      onkeydown: (e: KeyboardEvent) => e.key === "Enter" && selectPoint(i),
+    },
+      h("td", { class: "num" }, i + 1),
+      h("td", { class: "arrive" }, arrivals[i] !== undefined ? `${p.arrive !== undefined ? "📌 " : ""}${fmt(arrivals[i])}` : ""),
+      h("td", {}, bits.join(" · ")),
+    );
+  });
+
+  const path = h("section", {}, h("h2", {}, "Timing and Path"),
+    h("div", { class: "row" },
+      h("label", { class: "field" }, "Appears at", timeInput(a.appear, "appear", (t) => changeItem<DraftActor>("actor", a.id, (x) => (x.appear = Math.max(0, t))))),
+      h("label", { class: "field" }, `Speed (${unit})`, h("input", {
+        value: speedValue(a.path.speed),
+        inputmode: "decimal",
+        dataset: { key: "speed" },
+        onchange: (e: Event) => {
+          const n = Number((e.target as HTMLInputElement).value);
+          if (!(n > 0)) return toast("Speeds must be more than 0.", true);
+          changeItem<DraftActor>("actor", a.id, (x) => (x.path.speed = fromUnit(n, unit)));
+        },
+      })),
     ),
-    h("section", {}, h("div", { class: "row" },
-      h("button", { class: "secondary", onclick: () => duplicate("actor", a.id) }, "Duplicate"),
-      h("button", { class: "secondary danger", onclick: () => change((d) => (d.actors = d.actors.filter((x) => x.id !== a.id))) }, "Delete Actor"),
-    )),
-  ];
+    h("label", { class: "field" }, "At the end of the Path", h("select", {
+      dataset: { key: "end" },
+      onchange: (e: Event) => changeItem<DraftActor>("actor", a.id, (x) => (x.path.end = (e.target as HTMLSelectElement).value as PathEnd)),
+    }, ...PATH_ENDS.map((end) => h("option", { value: end, selected: a.path.end === end }, endHelp[end])))),
+    h("div", { class: "row" },
+      h("button", { class: "secondary", "aria-pressed": String(tool === "draw"), onclick: () => setTool(tool === "draw" ? "select" : "draw") }, "Draw"),
+      h("button", { class: "secondary", "aria-pressed": String(tool === "tap"), onclick: () => setTool(tool === "tap" ? "select" : "tap") }, "Tap points"),
+      h("button", {
+        class: "secondary danger",
+        disabled: !a.path.points.length,
+        onclick: () => changeItem<DraftActor>("actor", a.id, (x) => (x.path.points = [])),
+      }, "Clear Path"),
+    ),
+    h("label", { class: "field" }, `Drawing detail: waypoints within ${Math.round(toleranceFor(a))} m of your stroke`,
+      h("input", {
+        type: "range",
+        min: "0.2",
+        max: "4",
+        step: "0.1",
+        value: String(2.2 - detail),
+        dataset: { key: "detail" },
+        oninput: (e: Event) => {
+          detail = 2.2 - Number((e.target as HTMLInputElement).value);
+          (e.target as HTMLElement).parentElement!.firstChild!.textContent = `Drawing detail: waypoints within ${Math.round(toleranceFor(a))} m of your stroke`;
+        },
+      })),
+    a.path.points.length
+      ? h("table", { class: "points" },
+          h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, "Arrives"), h("th", {}, "Leg"))),
+          h("tbody", {}, ...pointRows),
+        )
+      : h("p", { class: "muted" }, "No Path yet. Draw it on the map, or use Tap points."),
+    a.path.points.length
+      ? h("p", { class: "muted" }, "Select a waypoint here or on the map to change its speed, wait, arrival time, altitude or orbit. Drag waypoints on the map; tap the Path to add one; long-press (or right-click) one to delete it.")
+      : null,
+  );
+
+  const parts: Child[] = [identity, movement, path];
+  if (selectedPoint !== null && a.path.points[selectedPoint]) parts.push(pointEditor(a, selectedPoint, arrivals[selectedPoint]));
+  if (a.path.points.length > 1) parts.push(convoyTool(a));
+  parts.push(actionsSection("actor", a.id));
+  return parts;
 }
 
-/** When the Actor first reaches each waypoint, in seconds into the Run. */
-function arrivalTimes(a: DraftActor, plan: PathPlan | undefined): number[] {
-  if (!plan || !a.path.points.length) return [];
-  const times: number[] = [a.appear];
-  const last = a.path.points.length - 1;
+function selectPoint(i: number | null) {
+  selectedPoint = i;
+  renderEditor();
+  renderMap();
+}
+
+/** The selected waypoint: its speed, wait, pinned arrival, altitude and orbit. */
+function pointEditor(a: DraftActor, i: number, arrival: number | undefined): HTMLElement {
+  const p = a.path.points[i];
+  const unit = unitFor(a.type);
+  const air = parseCotType(a.type)?.dimension === "A";
+  const inheritedSpeed = [...a.path.points.slice(0, i)].reverse().find((q) => q.speed !== undefined)?.speed ?? a.path.speed;
+  const inheritedAlt = [...a.path.points.slice(0, i)].reverse().find((q) => q.alt !== undefined)?.alt;
+  const set = (mutate: (q: DraftPoint) => void) => changeItem<DraftActor>("actor", a.id, (x) => x.path.points[i] && mutate(x.path.points[i]));
+  const orbit = p.orbit;
+  return h("section", { class: "point-editor" },
+    h("div", { class: "row" },
+      h("h2", {}, `Waypoint ${i + 1}`),
+      h("button", { class: "secondary small", title: "Previous waypoint", disabled: i === 0, onclick: () => selectPoint(i - 1) }, "‹"),
+      h("button", { class: "secondary small", title: "Next waypoint", disabled: i === a.path.points.length - 1, onclick: () => selectPoint(i + 1) }, "›"),
+      h("button", { class: "secondary small", title: "Close", onclick: () => selectPoint(null) }, "✕"),
+    ),
+    h("div", { class: "row" },
+      h("label", { class: "field" }, `Speed from here (${unit})`, h("input", {
+        value: p.speed === undefined ? "" : String(Number(toUnit(p.speed, unit).toFixed(1))),
+        placeholder: String(Number(toUnit(inheritedSpeed, unit).toFixed(1))),
+        inputmode: "decimal",
+        dataset: { key: `p-speed` },
+        onchange: (e: Event) => {
+          const v = (e.target as HTMLInputElement).value.trim();
+          const n = Number(v);
+          if (v && !(n > 0)) return toast("Speeds must be more than 0.", true);
+          set((q) => (v ? (q.speed = fromUnit(n, unit)) : delete q.speed));
+        },
+      })),
+      h("label", { class: "field" }, "Wait here", timeInput(p.wait, "p-wait", (t) => set((q) => (t > 0 ? (q.wait = t) : delete q.wait)), { optional: true, placeholder: "none" })),
+    ),
+    h("div", { class: "row" },
+      i > 0
+        ? h("label", { class: "field" }, "Arrive at (pin)", timeInput(p.arrive, "p-arrive", (t) => set((q) => (Number.isNaN(t) ? delete q.arrive : (q.arrive = t))), {
+            optional: true,
+            placeholder: arrival !== undefined ? fmt(arrival) : "",
+          }))
+        : h("span", {}),
+      h("label", { class: "field" }, `Altitude (ft above sea level)`, h("input", {
+        value: p.alt === undefined ? "" : String(Math.round(p.alt * FEET)),
+        placeholder: inheritedAlt === undefined ? (air ? "unknown" : "ground") : String(Math.round(inheritedAlt * FEET)),
+        inputmode: "numeric",
+        dataset: { key: "p-alt" },
+        onchange: (e: Event) => {
+          const v = (e.target as HTMLInputElement).value.trim();
+          if (v && !Number.isFinite(Number(v))) return toast("Enter the altitude in feet.", true);
+          set((q) => (v ? (q.alt = Number(v) / FEET) : delete q.alt));
+        },
+      })),
+    ),
+    i > 0 ? h("p", { class: "muted" }, "Pin an arrival time and the Legs since the last pinned waypoint get the speed it takes. Clear it to go back to the set speed.") : null,
+    h("label", { class: "radio" }, h("input", {
+      type: "checkbox",
+      checked: !!orbit,
+      dataset: { key: "p-orbit" },
+      onchange: (e: Event) => set((q) => {
+        if ((e.target as HTMLInputElement).checked) q.orbit = { radius: air ? 500 : 100, duration: 120, direction: "clockwise" };
+        else delete q.orbit;
+      }),
+    }), h("span", {}, "Orbit this waypoint, then carry on")),
+    orbit
+      ? h("div", { class: "row" },
+          h("label", { class: "field" }, "Radius (m)", h("input", {
+            value: String(Math.round(orbit.radius)),
+            inputmode: "numeric",
+            dataset: { key: "p-radius" },
+            onchange: (e: Event) => {
+              const n = Number((e.target as HTMLInputElement).value);
+              if (!(n > 0)) return toast("The radius must be more than 0.", true);
+              set((q) => q.orbit && (q.orbit.radius = n));
+            },
+          })),
+          h("label", { class: "field" }, "For", timeInput(orbit.duration, "p-duration", (t) => set((q) => q.orbit && t > 0 && (q.orbit.duration = t)))),
+          h("label", { class: "field" }, "Direction", h("select", {
+            dataset: { key: "p-direction" },
+            onchange: (e: Event) => set((q) => q.orbit && (q.orbit.direction = (e.target as HTMLSelectElement).value as DraftOrbit["direction"])),
+          }, h("option", { value: "clockwise", selected: orbit.direction === "clockwise" }, "Clockwise"), h("option", { value: "counterclockwise", selected: orbit.direction === "counterclockwise" }, "Anticlockwise"))),
+        )
+      : null,
+    h("button", {
+      class: "secondary danger",
+      onclick: () => {
+        selectedPoint = null;
+        deletePoint(a.id, i);
+      },
+    }, "Delete waypoint"),
+  );
+}
+
+/** Seconds behind `leader` for `metres` of spacing at its starting speed. */
+function defaultDelay(leader: DraftActor, metres: number): number {
+  const speed = plans.get(leader.id)?.legSpeeds[0] ?? leader.path.speed;
+  return Math.max(1, Math.round((metres / speed) * 10) / 10);
+}
+
+/** Add Followers behind an Actor: a convoy or a flight. */
+function convoyTool(a: DraftActor): HTMLElement {
+  const air = parseCotType(a.type)?.dimension === "A";
+  const count = h("input", { value: "3", inputmode: "numeric", "aria-label": "How many", dataset: { key: "convoy-count" } });
+  const spacing = h("input", { value: air ? "500" : "50", inputmode: "numeric", "aria-label": "Metres apart", dataset: { key: "convoy-spacing" } });
+  return h("section", {}, h("h2", {}, air ? "Flight" : "Convoy"),
+    h("p", { class: "muted" }, `Add Actors that follow ${a.callsign}'s Path, spaced out behind it. Moving ${a.callsign}'s Path moves them all.`),
+    h("div", { class: "row" },
+      h("label", { class: "field" }, "How many", count),
+      h("label", { class: "field" }, "Metres apart", spacing),
+    ),
+    h("button", {
+      class: "secondary",
+      onclick: () => {
+        const n = Math.round(Number(count.value));
+        const gap = Number(spacing.value);
+        if (!(n >= 1 && n <= 50) || !(gap > 0)) return toast("Add between 1 and 50, more than 0 m apart.", true);
+        const existing = draft.actors.filter((x) => x.follow?.actor === a.id).length;
+        const m = /^(.*?)(\d+)$/.exec(a.callsign);
+        const [stem, first] = m ? [m[1], Number(m[2])] : [`${a.callsign}-`, 1];
+        const callsigns = new Set([...draft.actors, ...draft.markers].map((x) => x.callsign));
+        const added: string[] = [];
+        change((d) => {
+          let k = first;
+          for (let j = 1; j <= n; j++) {
+            do k++;
+            while (callsigns.has(`${stem}${k}`));
+            const callsign = `${stem}${k}`;
+            callsigns.add(callsign);
+            const id = uniqueId(callsign, allIds(d));
+            d.actors.push({
+              id,
+              callsign,
+              type: a.type,
+              appear: 0,
+              ...(a.side ? { side: a.side } : {}),
+              ...(a.team ? { team: { ...a.team } } : {}),
+              follow: { actor: a.id, delay: defaultDelay(a, gap * (existing + j)) },
+              path: { speed: a.path.speed, end: a.path.end, points: [] },
+            });
+            added.push(callsign);
+          }
+        });
+        toast(`Added ${added.join(", ")} behind ${a.callsign}.`);
+      },
+    }, `Add ${air ? "aircraft" : "vehicles"}`),
+  );
+}
+
+function actionsSection(kind: "actor", id: string): HTMLElement {
+  const followers = draft.actors.filter((x) => x.follow?.actor === id);
+  return h("section", {}, h("div", { class: "row" },
+    h("button", { class: "secondary", onclick: () => duplicate(kind, id) }, "Duplicate"),
+    h("button", {
+      class: "secondary danger",
+      onclick: () => {
+        if (followers.length && !confirm(`${followers.map((f) => f.callsign).join(", ")} follow${followers.length === 1 ? "s" : ""} this Actor. Delete ${followers.length === 1 ? "it" : "them"} too?`)) return;
+        change((d) => (d.actors = d.actors.filter((x) => x.id !== id && x.follow?.actor !== id)));
+      },
+    }, "Delete Actor"),
+  ));
+}
+
+/** When an Actor first reaches each waypoint of its Path, in seconds into the Run. */
+function arrivalTimes(id: string): number[] {
+  const actor = previewActor(id);
+  const plan = plans.get(id);
+  if (!actor || !plan) return [];
+  const times: number[] = [actor.appear];
+  const last = actor.path.points.length - 1;
   let reached = 0;
   for (const s of plan.stretches) {
-    if (s.speed === 0) continue;
+    if (s.kind !== "drive") continue;
     if (reached >= last) break;
     reached = s.point + 1;
-    times[reached] = a.appear + s.end;
+    times[reached] = actor.appear + s.end;
   }
   // Waypoints at the same spot as the one before get its time.
   for (let i = 1; i <= last; i++) if (times[i] === undefined) times[i] = times[i - 1];
@@ -887,16 +1102,29 @@ function renderMap() {
         insertPoint(a, latLon(e.latlng));
       });
     }
+    for (const q of a.path.points) {
+      if (!q.orbit) continue;
+      L.circle([q.lat, q.lon], {
+        radius: q.orbit.radius,
+        color: itemColor(a),
+        weight: 2,
+        dashArray: "6 6",
+        fill: false,
+        opacity: faded ? 0.25 : 0.8,
+        interactive: false,
+      }).addTo(pathsLayer);
+    }
     if (selected) drawHandles(a);
 
-    const m = L.marker([a.path.points[0]?.lat ?? 0, a.path.points[0]?.lon ?? 0], {
+    const start = startOf(a.id);
+    const m = L.marker([start?.lat ?? 0, start?.lon ?? 0], {
       icon: symbolIcon(a.type, selected ? "selected" : ""),
       keyboard: false,
       bubblingMouseEvents: false,
     });
     m.on("click", () => tool === "select" && select({ kind: "actor", id: a.id }));
     label(m, a.callsign);
-    if (a.path.points.length) m.addTo(itemsLayer);
+    if (start) m.addTo(itemsLayer);
     actorMarkers.set(a.id, m);
   }
 
@@ -933,7 +1161,7 @@ function drawHandles(a: DraftActor) {
     const handle = L.marker([p.lat, p.lon], {
       icon: L.divIcon({
         html: String(i + 1),
-        className: `waypoint${i === 0 ? " first" : ""}${p.wait ? " wait" : ""}`,
+        className: `waypoint${i === 0 ? " first" : ""}${p.wait || p.orbit ? " wait" : ""}${p.arrive !== undefined ? " pinned" : ""}${selectedPoint === i ? " current" : ""}`,
         iconSize: [18, 18],
         iconAnchor: [9, 9],
       }),
@@ -949,6 +1177,11 @@ function drawHandles(a: DraftActor) {
     });
     handle.on("dragend", () => changeItem<DraftActor>("actor", a.id, (x) => Object.assign(x.path.points[i], latLon(handle.getLatLng()))));
     handle.on("contextmenu", () => deletePoint(a.id, i));
+    handle.on("click", () => {
+      if (Date.now() < ignoreMapClickUntil) return;
+      selectPoint(i);
+      showTab("selected");
+    });
     // Long-press to delete, on touch screens.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const el = handle.getElement();
@@ -967,6 +1200,7 @@ let ignoreMapClickUntil = 0;
 
 function deletePoint(actorId: string, i: number) {
   ignoreMapClickUntil = Date.now() + 800;
+  if (selectedPoint !== null && selectedPoint >= i) selectedPoint = selectedPoint === i ? null : selectedPoint - 1;
   changeItem<DraftActor>("actor", actorId, (x) => x.path.points.splice(i, 1));
   toast(`Waypoint ${i + 1} deleted. Undo brings it back.`);
 }
@@ -974,7 +1208,8 @@ function deletePoint(actorId: string, i: number) {
 function appendPoint(p: LatLon) {
   const a = selectedActor();
   if (!a) return toast("Select an Actor first.", true);
-  changeItem<DraftActor>("actor", a.id, (x) => x.path.points.push({ ...p }));
+  const air = parseCotType(a.type)?.dimension === "A";
+  changeItem<DraftActor>("actor", a.id, (x) => x.path.points.push(air && !x.path.points.length ? { ...p, alt: 305 } : { ...p }));
 }
 
 /** Add a waypoint where the selected Actor's Path was tapped. */
@@ -1005,11 +1240,11 @@ function updatePlayhead() {
   const shown = preview ? snapshotAt(preview, playhead, undefined) : { actors: [], markers: [] };
   for (const a of draft.actors) {
     const m = actorMarkers.get(a.id);
-    if (!m || !a.path.points.length) continue;
+    const first = startOf(a.id);
+    if (!m || !first) continue;
     const at = shown.actors.find((x) => x.id === a.id);
     const selected = selection?.kind === "actor" && selection.id === a.id;
     const state = !at ? "ghost" : at.stale ? "stale" : "";
-    const first = a.path.points[0];
     m.setLatLng(at ? [at.position.lat, at.position.lon] : [first.lat, first.lon]);
     const el = m.getElement();
     if (el) el.className = el.className.replace(/\b(ghost|stale|selected)\b/g, "").trim() + ` ${state} ${selected ? "selected" : ""}`;
@@ -1042,6 +1277,11 @@ function centreOfDraft(): LatLon | null {
 function setTool(t: Tool) {
   if ((t === "draw" || t === "tap") && !selectedActor()) {
     toast("Select an Actor first, or add one.", true);
+    t = "select";
+  }
+  const follower = selectedActor()?.follow;
+  if ((t === "draw" || t === "tap") && follower) {
+    toast(`This Actor follows ${actorById(follower.actor)?.callsign ?? "another"}'s Path. Change "Moves" to give it its own.`, true);
     t = "select";
   }
   tool = t;
@@ -1175,6 +1415,7 @@ function applyStroke(raw: LatLon[]) {
   let next: DraftPoint[];
   let message: string;
   if (!pts.length) {
+    if (parseCotType(a.type)?.dimension === "A") drawn[0].alt = 305; // 1,000 ft
     next = drawn;
     message = `${a.callsign}'s Path has ${drawn.length} waypoints. Set its speed, or drag waypoints to adjust.`;
   } else if (from >= 0 && to >= 0 && from !== to) {
@@ -1227,19 +1468,24 @@ function renderTimeline() {
   const rows: HTMLElement[] = [];
   for (const a of draft.actors.filter(shownBySide)) {
     const plan = plans.get(a.id);
-    const start = a.appear;
-    const end = plan ? (plan.loops ? total : a.appear + plan.duration) : a.appear;
+    const appear = previewActor(a.id)?.appear ?? a.appear;
+    const start = appear;
+    const end = plan ? (plan.loops ? total : appear + plan.duration) : appear;
     const width = Math.max(6, xOf(end) - xOf(start));
     const bar = h("div", { class: `bar${plan?.loops ? " loops" : ""}`, style: `left:${xOf(start)}px;width:${width}px`, title: `${a.callsign}: ${fmt(start)} to ${plan?.loops ? "the end (loops)" : fmt(end)}. Drag to change when it appears.` });
     if (plan) {
       for (const s of plan.stretches) {
         if (plan.loops && s.start > plan.duration) break;
-        if (s.speed === 0) bar.append(h("div", { class: "wait", style: `left:${xOf(a.appear + s.start) - xOf(start)}px;width:${Math.max(2, xOf(s.end) - xOf(s.start))}px` }));
-        else bar.append(h("div", { class: "arrival", style: `left:${xOf(a.appear + s.end) - xOf(start)}px` }));
+        if (s.kind !== "drive") bar.append(h("div", { class: s.kind, style: `left:${xOf(appear + s.start) - xOf(start)}px;width:${Math.max(2, xOf(s.end) - xOf(s.start))}px` }));
+        else bar.append(h("div", { class: "arrival", style: `left:${xOf(appear + s.end) - xOf(start)}px` }));
       }
     }
-    dragTime(bar, a.appear, (t) => (bar.style.left = `${xOf(t)}px`), (t, moved) => {
-      if (moved) changeItem<DraftActor>("actor", a.id, (x) => (x.appear = t));
+    if (a.follow) bar.classList.add("follower");
+    dragTime(bar, appear, (t) => (bar.style.left = `${xOf(t)}px`), (t, moved) => {
+      if (moved && a.follow) {
+        const leaderAppear = previewActor(a.follow.actor)?.appear ?? 0;
+        changeItem<DraftActor>("actor", a.id, (x) => x.follow && (x.follow.delay = Math.max(0, Math.round((t - leaderAppear) * 10) / 10)));
+      } else if (moved) changeItem<DraftActor>("actor", a.id, (x) => (x.appear = t));
       else select({ kind: "actor", id: a.id }, { pan: true });
     });
     rows.push(laneRow("actor", a, bar));
@@ -1339,12 +1585,17 @@ function renderEventList() {
   for (const a of draft.actors.filter(shownBySide)) {
     const plan = plans.get(a.id);
     const sel = { kind: "actor" as const, id: a.id };
-    events.push({ t: a.appear, text: `${a.callsign} appears`, sel });
+    const appear = previewActor(a.id)?.appear ?? a.appear;
+    events.push({ t: appear, text: `${a.callsign} appears${a.follow ? `, following ${actorById(a.follow.actor)?.callsign ?? "?"}` : ""}`, sel });
     if (!plan) continue;
-    const arrivals = arrivalTimes(a, plan);
+    const arrivals = arrivalTimes(a.id);
     arrivals.forEach((t, i) => i > 0 && events.push({ t, text: `${a.callsign} reaches waypoint ${i + 1}`, sel }));
-    for (const s of plan.stretches) if (s.speed === 0) events.push({ t: a.appear + s.start, text: `${a.callsign} waits ${Math.round(s.end - s.start)} s at waypoint ${s.point + 1}`, sel });
-    const end = a.appear + plan.duration;
+    for (const s of plan.stretches) {
+      if (plan.loops && s.start >= plan.duration) break;
+      if (s.kind === "wait") events.push({ t: appear + s.start, text: `${a.callsign} waits ${Math.round(s.end - s.start)} s at waypoint ${s.point + 1}`, sel });
+      if (s.kind === "orbit") events.push({ t: appear + s.start, text: `${a.callsign} orbits waypoint ${s.point + 1} for ${fmt(s.end - s.start)}`, sel });
+    }
+    const end = appear + plan.duration;
     const what: Record<PathEnd, string> = {
       hold: "finishes and stays", disappear: "finishes and disappears", stale: "finishes and goes stale",
       loop: "completes a lap and goes round again", reverse: "is back at the start",

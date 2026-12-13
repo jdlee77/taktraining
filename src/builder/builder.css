@@ -120,6 +120,8 @@ img.symbol { flex: 0 0 auto; }
 .waypoint { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); color: #111; font-size: 10px; font-weight: 700; display: grid; place-items: center; }
 .waypoint.wait { border-color: var(--warn); }
 .waypoint.first { background: var(--go); color: #fff; }
+.waypoint.pinned { border-radius: 3px; }
+.waypoint.current { outline: 3px solid #fff; outline-offset: 1px; }
 .symbol-icon { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .8)); }
 .symbol-icon.selected { filter: drop-shadow(0 0 4px #fff) drop-shadow(0 0 2px var(--accent)); }
 .symbol-icon.ghost { opacity: .35; }
@@ -150,6 +152,8 @@ footer#timeline { flex: 0 0 auto; height: 230px; display: flex; flex-direction: 
 .bar.marker { background: rgba(232, 209, 90, .5); }
 .bar.loops { background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(255, 255, 255, .15) 6px 12px); }
 .bar .wait { position: absolute; top: 0; bottom: 0; background: rgba(217, 164, 58, .85); }
+.bar .orbit { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(120, 190, 255, .9) 0 4px, rgba(60, 120, 200, .9) 4px 8px); }
+.bar.follower { opacity: .8; border-style: dashed; }
 .bar .arrival { position: absolute; top: 3px; bottom: 3px; width: 2px; background: rgba(255, 255, 255, .7); }
 .bar .edge { position: absolute; top: 0; bottom: 0; width: 10px; cursor: ew-resize; }
 .bar .edge.end { right: 0; }
@@ -180,3 +184,10 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 
 .toast { position: fixed; bottom: 250px; left: 50%; transform: translateX(-50%); z-index: 3000; background: #000c; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); max-width: 90%; }
 .toast.error { border-color: var(--stop); }
+
+/* Slice 2: waypoint details */
+table.points tbody tr { cursor: pointer; }
+table.points tbody tr.current td { background: rgba(255, 255, 255, .12); }
+table.points td.arrive { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.point-editor { border-left: 3px solid var(--accent); padding-left: 10px; }
+.point-editor h2 { flex: 1; margin: 0; }

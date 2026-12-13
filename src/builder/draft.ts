@@ -16,11 +16,24 @@ import {
   type TeamRole,
 } from "../scenario.ts";
 
+export interface DraftOrbit {
+  /** Metres. */
+  radius: number;
+  /** Seconds. */
+  duration: number;
+  direction: "clockwise" | "counterclockwise";
+}
+
 export interface DraftPoint extends LatLon {
   /** Metres per second from this waypoint on. */
   speed?: number;
   /** Seconds to stay here. */
   wait?: number;
+  /** Metres above sea level from here on. */
+  alt?: number;
+  /** Run Time the Actor must reach this waypoint. */
+  arrive?: number;
+  orbit?: DraftOrbit;
 }
 
 export interface DraftActor {
@@ -32,7 +45,10 @@ export interface DraftActor {
   /** Seconds into the Run. */
   appear: number;
   side?: string;
+  /** Path speed (m/s) and end; a Follower's points are empty, it uses its leader's. */
   path: { speed: number; end: PathEnd; points: DraftPoint[] };
+  /** Move along another Actor's Path, `delay` seconds behind it. */
+  follow?: { actor: string; delay: number };
 }
 
 export interface DraftMarker extends LatLon {
@@ -127,8 +143,10 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
   if (d.sides.length) builder.sides = d.sides.map((s) => ({ ...s }));
   if (Object.keys(members).length) builder.members = members;
 
+  // Write the oldest format that holds everything, so older Presenter apps can still play it.
+  const needs3 = d.actors.some((a) => a.follow || a.path.points.some((p) => p.alt !== undefined || p.arrive !== undefined || p.orbit));
   return {
-    version: SCENARIO_FORMAT,
+    version: needs3 ? SCENARIO_FORMAT : 2,
     name: d.name,
     ...(d.description.trim() ? { description: d.description.trim() } : {}),
     placement: forPreview ? "fixed" : d.placement,
@@ -138,16 +156,23 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
       type: a.type,
       ...(a.remarks ? { remarks: a.remarks } : {}),
       ...(a.team ? { team: { ...a.team } } : {}),
-      ...(a.appear > 0 ? { appear: at(a.appear) } : {}),
-      path: {
-        speed: round(a.path.speed, 2),
-        points: a.path.points.map((p) => ({
-          ...pos(p),
-          ...(p.speed !== undefined ? { speed: round(p.speed, 2) } : {}),
-          ...(p.wait ? { wait: round(p.wait, 1) } : {}),
-        })),
-        end: a.path.end,
-      },
+      ...(a.follow
+        ? { follow: { actor: a.follow.actor, delay: round(a.follow.delay, 1) } }
+        : {
+            ...(a.appear > 0 ? { appear: at(a.appear) } : {}),
+            path: {
+              speed: round(a.path.speed, 2),
+              points: a.path.points.map((p) => ({
+                ...pos(p),
+                ...(p.speed !== undefined ? { speed: round(p.speed, 2) } : {}),
+                ...(p.wait ? { wait: round(p.wait, 1) } : {}),
+                ...(p.alt !== undefined ? { alt: round(p.alt, 1) } : {}),
+                ...(p.arrive !== undefined ? { arrive: at(p.arrive) } : {}),
+                ...(p.orbit ? { orbit: { radius: round(p.orbit.radius, 1), duration: round(p.orbit.duration, 1), direction: p.orbit.direction } } : {}),
+              })),
+              end: a.path.end,
+            },
+          }),
     })),
     timeline: [...d.markers]
       .sort((x, y) => x.at - y.at)
@@ -217,15 +242,26 @@ export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
       type: a.type,
       ...(a.remarks ? { remarks: a.remarks } : {}),
       ...(a.team ? { team: { ...a.team } } : {}),
-      appear: a.appear,
+      appear: a.follow ? 0 : a.appear,
       ...(sideOf(a.id) ? { side: sideOf(a.id) } : {}),
+      ...(a.follow ? { follow: { ...a.follow } } : {}),
       path: {
         speed: a.path.speed,
         end: a.path.end,
-        points: a.path.points.map((p) => {
-          const { speed, wait } = p as { speed?: number; wait?: number };
-          return { ...place(p), ...(speed !== undefined ? { speed } : {}), ...(wait ? { wait } : {}) };
-        }),
+        // A Follower's Path is its leader's; it isn't kept twice.
+        points: a.follow
+          ? []
+          : a.path.points.map((p) => {
+              const { speed, wait, alt, arrive, orbit } = p;
+              return {
+                ...place(p),
+                ...(speed !== undefined ? { speed } : {}),
+                ...(wait ? { wait } : {}),
+                ...(alt !== undefined ? { alt } : {}),
+                ...(arrive !== undefined ? { arrive } : {}),
+                ...(orbit ? { orbit: { radius: orbit.radius, duration: orbit.duration, direction: orbit.direction } } : {}),
+              };
+            }),
       },
     })),
     markers: s.timeline.map(({ at, marker }) => ({

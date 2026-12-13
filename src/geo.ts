@@ -174,7 +174,8 @@ export function planPath(actor: Actor, anchor: LatLon | undefined): PathPlan {
   if (end === "reverse") {
     let from = departPos[last];
     for (let k = last; k > 0; k--) {
-      drive(from, centres[k - 1], speeds[k - 1], k, alts[k], alts[k - 1]);
+      // Back to the start at the speed in effect at the end of the Path.
+      drive(from, centres[k - 1], base[last], k, alts[k], alts[k - 1]);
       from = centres[k - 1];
     }
   }

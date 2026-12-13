@@ -73,21 +73,23 @@ A web app for building Scenarios on a laptop or a tablet. Open `builder.html` fr
 3. **Draw** the Actor's Path with a finger, stylus or mouse; two fingers pan and zoom. The stroke becomes waypoints (within 5 m for ground Actors, 50 m for air; the detail slider changes this). Or use **Tap points**.
 4. Adjust it: drag waypoints, tap the Path to add one, long-press (or right-click) one to delete it. To redraw part of a Path, draw from one waypoint to another; to extend it, start drawing at its end.
 5. Under **Selected**, set when the Actor appears, its speed (km/h, or knots in the air and at sea; change units in ⚙), a different speed from any waypoint on, waits at waypoints, and what happens at the end (hold, disappear, go stale, loop, or reverse back to the start). Give it a Team Role and colour to show it as a TAK user, and a Side to group and colour it while building.
-6. **Add marker**, then tap the map. Set when it appears and, if you like, when it's removed.
-7. The **timeline** at the bottom shows one lane per item: drag bars to change times, drag the ruler to move the playhead, and press ▶ to preview. **+ Cue here** adds a Cue at the playhead. **List** shows every event in order.
-8. **Issues** lists errors (which stop export) and warnings. **Export zip** downloads the Scenario; in the Presenter app, tap **Import Scenario (.zip)**. **Open zip** edits an exported Scenario again.
+6. Select a waypoint (in the table or on the map) to set its speed from there on, a wait, its altitude (feet above sea level; a drawn air Actor starts at 1,000 ft), an **orbit** (circle the waypoint at a radius for a time, then carry on: for drones, aircraft and helicopters; hovering is a wait), or **Arrive at** to pin the time it gets there. A pinned time overrides the speed: the Legs since the last pinned waypoint go as fast as they need to, and Issues says if that's impossible.
+7. **Convoy** (or **Flight**, for air Actors) adds Actors that follow this one's Path, so many metres apart. A Follower can also be set up by hand under **Moves**: it follows another Actor's Path a set number of seconds behind, and moves when its leader's Path changes. Switch it back to **Along its own Path** to give it its own copy.
+8. **Add marker**, then tap the map. Set when it appears and, if you like, when it's removed.
+9. The **timeline** at the bottom shows one lane per item: drag bars to change times (a Follower's bar sets how far behind it is), drag the ruler to move the playhead, and press ▶ to preview. **+ Cue here** adds a Cue at the playhead. **List** shows every event in order.
+10. **Issues** lists errors (which stop export) and warnings. **Export zip** downloads the Scenario; in the Presenter app, tap **Import Scenario (.zip)**. **Open zip** edits an exported Scenario again.
 
 Undo and redo with ↶ ↷ (or Ctrl+Z, Ctrl+Shift+Z). Space plays and pauses the preview. Under ⚙ you can use another map, such as satellite imagery, with any `{z}/{x}/{y}` tile URL.
 
-Not in the Builder yet: altitude, orbits and arrival times for air Actors; Followers and convoys; Routes, Shapes, Alerts and Chat Messages; snap-to-road; KML/GPX import; the Build screen on the tablet and Test Run.
+Not in the Builder yet: Routes, Shapes, Alerts and Chat Messages; snap-to-road; KML/GPX import; the Build screen on the tablet and Test Run.
 
 ## Writing a Scenario by hand
 
 Each Scenario is a folder holding `scenario.yaml`. See [scenarios/convoy-demo/scenario.yaml](scenarios/convoy-demo/scenario.yaml).
 
-- `version: 2` is the current format. Files without it (format 1) are still read. A file from a newer Builder says the app needs updating.
+- `version: 3` is the current format; the Builder writes `version: 2` when a Scenario uses nothing new. Older files are still read. A file from a newer Builder says the app needs updating.
 - `placement: relocatable` uses `{ east, north }` positions in metres from the Anchor. `placement: fixed` uses `{ lat, lon }`.
-- Each of the `actors` has a CoT `type`, an optional `appear` time, an optional `team: { role, color }` and a `path`: a `speed` (m/s), `points` (any point can set a new `speed` from there on, and a `wait` in seconds), and an `end`: `hold`, `disappear`, `stale` (stops reporting and greys out), `loop` or `reverse`. Format 1's `route: { speed, waypoints }` is still read.
+- Each of the `actors` has a CoT `type`, an optional `appear` time, an optional `team: { role, color }` and a `path`: a `speed` (m/s), `points` (any point can set a new `speed` from there on, a `wait` in seconds, an `alt` in metres above sea level, an `arrive` time that overrides the speed, and an `orbit: { radius, duration, direction }` with `direction` `clockwise` or `counterclockwise`), and an `end`: `hold`, `disappear`, `stale` (stops reporting and greys out), `loop` or `reverse`. Instead of a `path`, an Actor can `follow: { actor, delay }`: it drives its leader's Path `delay` seconds behind. Format 1's `route: { speed, waypoints }` is still read.
 - `timeline` events fire at `at` (`"+MM:SS"`, `"+HH:MM:SS"` or seconds). For now, the only event type is `marker`, which can be removed again at `until`.
 - `cues` are named points (`name`, `at`) the Presenter can jump forward to.
 - `builder` holds the Builder's own settings (Sides, the design Anchor). Playing ignores it.
