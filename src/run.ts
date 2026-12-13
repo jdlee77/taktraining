@@ -54,8 +54,11 @@ export class Run {
     return `taktraining.${this.id}.${id}`;
   }
 
-  /** Bring TAK Clients up to `elapsed` seconds into the Run. */
-  advanceTo(elapsed: number, now: Date): void {
+  /**
+   * Bring TAK Clients up to `elapsed` seconds into the Run. While `paused`, Actors keep
+   * reporting where they are (at speed 0) so TAK Clients don't grey them out.
+   */
+  advanceTo(elapsed: number, now: Date, { paused = false }: { paused?: boolean } = {}): void {
     if (this.ended) return;
 
     for (const actor of this.scenario.actors) {
@@ -78,7 +81,7 @@ export class Run {
           staleAfter: ACTOR_STALE_SECONDS,
           position: state.position,
           callsign: actor.callsign,
-          track: { course: state.course, speed: state.speed },
+          track: { course: state.course, speed: paused ? 0 : state.speed },
           dataSync: this.dataSync,
         }),
       );
@@ -107,6 +110,15 @@ export class Run {
       );
       this.remember(uid, marker.type);
     });
+  }
+
+  /**
+   * Jump forward to `target` seconds. Lasting Events that were skipped (Actor positions,
+   * markers) are applied, so TAK Clients end up as if the Run had played through.
+   * Momentary Events (alerts, chat; none exist yet) that were skipped must be dropped here.
+   */
+  jumpTo(target: number, now: Date): void {
+    this.advanceTo(target, now);
   }
 
   /** How many items this Run currently has on TAK Clients. */
@@ -151,11 +163,15 @@ export interface PlayerOptions extends Omit<RunOptions, "dataSync" | "onCreated"
  * the Data Sync is created if missing, items are added as they appear, and Reset
  * empties them out of it again.
  */
+export const SPEEDS = [1, 2, 5, 10] as const;
+export type Speed = (typeof SPEEDS)[number];
+
 export class RunPlayer {
   readonly run: Run;
   private timer: ReturnType<typeof setInterval> | undefined;
-  private startedAt = 0;
   private pending: Promise<unknown> = Promise.resolve();
+  /** Run Time is `base` plus real time since `since`, times `speed`, while playing. */
+  private clock = { started: false, playing: false, base: 0, since: 0, speed: 1 as Speed };
 
   constructor(
     scenario: Scenario,
@@ -178,14 +194,60 @@ export class RunPlayer {
       this.send(buildIdentity(ds.creatorUid, "TAK Training Presenter", new Date()));
       await ds.ensure(s.description?.trim() || s.name);
     }
-    this.startedAt = Date.now();
-    const tick = () => this.run.advanceTo((Date.now() - this.startedAt) / 1000, new Date());
-    tick();
-    this.timer = setInterval(tick, this.options.tickMs ?? 1000);
+    this.clock = { started: true, playing: true, base: 0, since: Date.now(), speed: 1 };
+    this.tick();
+    this.timer = setInterval(() => this.tick(), this.options.tickMs ?? 1000);
   }
 
+  private tick(): void {
+    this.run.advanceTo(this.elapsed, new Date(), { paused: !this.clock.playing });
+  }
+
+  /** Run Time: seconds into the Scenario's timeline. */
   get elapsed(): number {
-    return this.startedAt ? (Date.now() - this.startedAt) / 1000 : 0;
+    const c = this.clock;
+    if (!c.started) return 0;
+    return c.playing ? c.base + ((Date.now() - c.since) / 1000) * c.speed : c.base;
+  }
+
+  get paused(): boolean {
+    return this.clock.started && !this.clock.playing;
+  }
+
+  get speed(): Speed {
+    return this.clock.speed;
+  }
+
+  pause(): void {
+    if (!this.clock.playing) return;
+    this.clock = { ...this.clock, base: this.elapsed, playing: false };
+    this.tick();
+  }
+
+  resume(): void {
+    if (!this.clock.started || this.clock.playing) return;
+    this.clock = { ...this.clock, since: Date.now(), playing: true };
+    this.tick();
+  }
+
+  setSpeed(speed: Speed): void {
+    if (!SPEEDS.includes(speed)) throw new Error(`speed must be one of ${SPEEDS.join(", ")}`);
+    this.clock = { ...this.clock, base: this.elapsed, since: Date.now(), speed };
+  }
+
+  /** The Cues still ahead of the Run. */
+  get upcomingCues() {
+    const t = this.elapsed;
+    return this.run.scenario.cues.filter((c) => c.at > t);
+  }
+
+  /** Jump forward to a Cue (by name, ignoring case). Keeps the paused/playing state. */
+  jumpTo(cueName: string): void {
+    const cue = this.run.scenario.cues.find((c) => c.name.toLowerCase() === cueName.toLowerCase());
+    if (!cue) throw new Error(`no Cue named "${cueName}"`);
+    if (cue.at <= this.elapsed) throw new Error(`"${cue.name}" has already passed; Cues only jump forward`);
+    this.clock = { ...this.clock, base: cue.at, since: Date.now() };
+    this.run.jumpTo(cue.at, new Date());
   }
 
   /** Stop the Run, remove its items from TAK Clients and empty them out of the Data Sync. */

@@ -1,4 +1,4 @@
-import type { Actor, LatLon, Position } from "./scenario.ts";
+import type { Actor, LatLon, Position, Scenario } from "./scenario.ts";
 
 const EARTH_RADIUS_M = 6_371_008.8;
 const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -69,4 +69,24 @@ export function actorStateAt(actor: Actor, t: number, anchor: LatLon | undefined
     remaining -= length;
   }
   return { position: points[points.length - 1], course, speed: 0, finished: true };
+}
+
+/** Seconds until an Actor reaches its last waypoint. */
+export function routeDuration(actor: Actor, anchor: LatLon | undefined): number {
+  const points = actor.route.waypoints.map((w) => resolve(w, anchor));
+  let length = 0;
+  for (let i = 1; i < points.length; i++) length += distance(points[i - 1], points[i]);
+  return length / actor.route.speed;
+}
+
+/** When the last thing in a Scenario happens: its last event, Cue, or Actor arrival. */
+export function scenarioDuration(s: Scenario): number {
+  // Route lengths barely depend on where a relocatable Scenario is placed.
+  const anchor = s.placement === "relocatable" ? { lat: 0, lon: 0 } : undefined;
+  return Math.max(
+    0,
+    ...s.timeline.map((e) => e.at),
+    ...s.cues.map((c) => c.at),
+    ...s.actors.map((a) => routeDuration(a, anchor)),
+  );
 }

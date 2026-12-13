@@ -5,7 +5,7 @@ import { DataSync, dataSyncNameFor } from "./datasync.ts";
 import { loadScenario } from "./node/load.ts";
 import { NodeTakApi } from "./node/tak-api.ts";
 import { FileTokens } from "./node/tokens.ts";
-import { RunPlayer } from "./run.ts";
+import { RunPlayer, SPEEDS, type Speed } from "./run.ts";
 import { ScenarioError } from "./scenario.ts";
 import { TakServerConnection } from "./tak.ts";
 
@@ -29,8 +29,12 @@ Options:
   --tokens <file>       where Data Sync owner tokens are kept
                         (default: ~/.config/taktraining/datasync-tokens.json)
 
-While a Run plays, type "reset" (or press Ctrl+C) to remove everything it
-put on TAK Clients and exit.`;
+While a Run plays, type:
+  pause | resume        stop or restart Run Time
+  speed <1|2|5|10>      play faster than real time
+  cues                  list the Cues still ahead
+  cue <name>            jump forward to a Cue
+  reset (or Ctrl+C)     remove everything the Run put on TAK Clients and exit`;
 
 async function main(argv: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -58,7 +62,10 @@ async function main(argv: string[]): Promise<number> {
 
   const scenario = await loadScenario(folder);
   if (command === "check") {
-    console.log(`OK: "${scenario.name}" (${scenario.placement}), ${scenario.actors.length} Actors, ${scenario.timeline.length} timeline events`);
+    console.log(
+      `OK: "${scenario.name}" (${scenario.placement}), ${scenario.actors.length} Actors, ` +
+        `${scenario.timeline.length} timeline events, ${scenario.cues.length} Cues`,
+    );
     return 0;
   }
   if (command !== "run") {
@@ -117,11 +124,49 @@ async function main(argv: string[]): Promise<number> {
     });
     const input = createInterface({ input: process.stdin });
     input.on("line", (line) => {
-      if (line.trim() === "reset") void finish();
-      else console.log(`${player.elapsed.toFixed(0)}s into the Run. Type "reset" to end it.`);
+      const [command, ...rest] = line.trim().split(/\s+/);
+      const arg = rest.join(" ");
+      try {
+        switch (command) {
+          case "reset":
+            return void finish();
+          case "pause":
+            player.pause();
+            break;
+          case "resume":
+            player.resume();
+            break;
+          case "speed": {
+            const speed = Number(arg.replace(/x$/i, ""));
+            if (!SPEEDS.includes(speed as Speed)) throw new Error(`speed must be one of ${SPEEDS.join(", ")}`);
+            player.setSpeed(speed as Speed);
+            break;
+          }
+          case "cues": {
+            const ahead = player.upcomingCues;
+            console.log(ahead.length ? ahead.map((c) => `  ${formatTime(c.at)}  ${c.name}`).join("\n") : "No Cues ahead.");
+            break;
+          }
+          case "cue":
+            player.jumpTo(arg);
+            break;
+          case "":
+            break;
+          default:
+            console.log(`Unknown command "${command}". Commands: pause, resume, speed <n>, cues, cue <name>, reset.`);
+        }
+      } catch (err) {
+        console.log((err as Error).message);
+      }
+      console.log(`${formatTime(player.elapsed)} into the Run${player.paused ? ", paused" : ""}, ${player.speed}× speed.`);
     });
     process.once("SIGINT", () => void finish());
   });
+}
+
+function formatTime(seconds: number) {
+  const t = Math.floor(seconds);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 }
 
 function parseAnchor(text: string) {

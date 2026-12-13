@@ -16,7 +16,10 @@ Each Data Sync is owned by the device that created it: the tablet, or the machin
 1. Install `taktraining-presenter.apk` on the tablet. Allow installing from this source when Android asks.
 2. On your TAK Server, create a user for the app (for example `presenter`) and generate an enrollment QR code for it. **Put that user in the same groups as your Participants.** Each Data Sync is created in the Presenter user's groups, so only Participants in at least one of those groups can find it.
 3. In the app, tap **Scan enrollment QR**. The app creates a key in the tablet's keystore, sends a signing request to the server on port 8446, and keeps the signed certificate and the server's CA.
-4. Choose a Scenario, set the Anchor (tap the map, **Use my position**, or type lat/lon), and tap **Start**.
+4. Choose a Scenario, set the Anchor (tap the map, **Use my position**, or type lat/lon), and tap **Start**. While it plays, you can:
+   - **Pause** it. Actors hold position on TAK Clients rather than greying out.
+   - Play it at **1×, 2×, 5× or 10×**.
+   - Jump forward to a **Cue**. Markers and positions skipped over are applied, so TAK Clients end up as if the Run had played through.
 5. Participants subscribe to the Data Sync shown under **Run**. Tap **Reset** when you're done.
 
 Checked against the TAK Server 5.6 source: enrollment (`/Marti/api/tls/config`, `/Marti/api/tls/signClient/v2`) and the Data Sync API (`/Marti/api/missions/...`). The app creates each Data Sync with the read-only role for Participants. It changes the Data Sync using the owner token returned at creation. Each connection first identifies itself as the owner, because TAK Server drops Data Sync messages from unidentified or read-only senders.
@@ -45,6 +48,8 @@ npm start -- run scenarios/convoy-demo --server ssl://takserver.local:8089 --anc
   --cert taktraining.p12 --passphrase atakatak --ca ca.pem
 ```
 
+While it runs, type `pause`, `resume`, `speed 10`, `cues`, `cue <name>` or `reset`.
+
 Add `--insecure` if the server's certificate is self-signed or doesn't match its hostname (demo servers only). Add `--data-sync` to publish into the Scenario's Data Sync (uses the API on port 8443, or `--api <url>`).
 
 On a TAK Client connected to the same server, pan to the Anchor. You should see **ALPHA-1** driving a 600 m square, a **RALLY POINT** after 5 s and **OBJ GOLD** after 1 minute. Type `reset` (or press Ctrl+C) and they disappear from every TAK Client.
@@ -55,7 +60,8 @@ Each Scenario is a folder holding `scenario.yaml`. See [scenarios/convoy-demo/sc
 
 - `placement: relocatable` uses `{ east, north }` positions in metres from the Anchor. `placement: fixed` uses `{ lat, lon }`.
 - `actors` move along `route.waypoints` at `route.speed` (m/s). `end` says what happens after the last waypoint: `hold` (keep reporting), `disappear` (removed from maps) or `stale` (stops reporting and greys out after 30 s).
-- `timeline` events fire at `at` (`"+MM:SS"`, `"+HH:MM:SS"` or seconds). In this slice the only event type is `marker`.
+- `timeline` events fire at `at` (`"+MM:SS"`, `"+HH:MM:SS"` or seconds). For now, the only event type is `marker`.
+- `cues` are named points (`name`, `at`) the Presenter can jump forward to.
 
 ## Development
 
@@ -78,6 +84,6 @@ The app is a WebView around the console in `src/app` (the same engine as the com
 
 ## Not built yet
 
-Pause, speed and Cues; other event types (routes, shapes, alerts, chat); saved Anchor locations; onboarding for Participants; the Embedded Server; and recording Scenarios.
+Other event types (routes, shapes, alerts, chat); saved Anchor locations; onboarding for Participants; the Embedded Server; and recording Scenarios.
 
 **Not yet checked on a real TAK Server or tablet.** The engine, console and Data Sync calls are tested against stand-in servers. The Android native code (enrollment, keystore, TLS) compiles, but hasn't run on a device yet.

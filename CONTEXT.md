@@ -36,6 +36,10 @@ _Avoid_: Transient event, notification
 One play of a Scenario, from start to reset or stop, for one audience. A Scenario can have many Runs; each Run has its own identity.
 _Avoid_: Session, playback, instance, execution
 
+**Run Time**:
+How far into its Scenario's timeline a Run is. It stands still while the Run is paused, moves faster than real time when the Run is sped up, and jumps forward at a Cue.
+_Avoid_: Elapsed time, clock, mission time
+
 **Reset**:
 Ending a Run and removing everything that Run put onto TAK Clients; optionally also removing Participant Content.
 _Avoid_: Clear, wipe, cleanup

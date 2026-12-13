@@ -53,6 +53,9 @@ const MarkerEvent = z
   })
   .strict();
 
+/** A named point in the timeline the Presenter can jump forward to. */
+const Cue = z.object({ name: z.string().min(1), at: Offset }).strict();
+
 const ScenarioFile = z
   .object({
     name: z.string().min(1),
@@ -60,6 +63,7 @@ const ScenarioFile = z
     placement: z.enum(["relocatable", "fixed"]),
     actors: z.array(Actor).default([]),
     timeline: z.array(MarkerEvent).default([]),
+    cues: z.array(Cue).default([]),
   })
   .strict()
   .superRefine((s, ctx) => {
@@ -80,6 +84,12 @@ const ScenarioFile = z
     );
     s.timeline.forEach((e, i) => check(e.marker.position, ["timeline", i, "marker", "position"]));
 
+    const cueNames = s.cues.map((c) => c.name.toLowerCase());
+    const dupeCues = cueNames.filter((n, i) => cueNames.indexOf(n) !== i);
+    if (dupeCues.length) {
+      ctx.addIssue({ code: "custom", path: ["cues"], message: `duplicate Cue names: ${[...new Set(dupeCues)].join(", ")}` });
+    }
+
     const ids = [...s.actors.map((a) => a.id), ...s.timeline.map((e) => e.marker.id)];
     const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
     if (dupes.length) {
@@ -89,6 +99,7 @@ const ScenarioFile = z
 
 export type Scenario = z.infer<typeof ScenarioFile>;
 export type Actor = Scenario["actors"][number];
+export type Cue = Scenario["cues"][number];
 export type Position = z.infer<typeof Position>;
 export type LatLon = z.infer<typeof Absolute>;
 

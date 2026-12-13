@@ -1,7 +1,7 @@
 import L from "leaflet";
 import { DataSync, dataSyncNameFor, type DataSyncTokens } from "../datasync.ts";
-import { actorStateAt, resolve } from "../geo.ts";
-import { RunPlayer } from "../run.ts";
+import { actorStateAt, resolve, scenarioDuration } from "../geo.ts";
+import { RunPlayer, type Speed } from "../run.ts";
 import type { LatLon, Scenario } from "../scenario.ts";
 import { nativeBridge, type Enrollment } from "./bridge.ts";
 import { importZip, listScenarios, removeImported, type LibraryEntry } from "./library.ts";
@@ -294,6 +294,94 @@ $("reset").addEventListener("click", () =>
   }),
 );
 
+$("pause").addEventListener("click", () => {
+  const player = state.player;
+  if (!player) return;
+  if (player.paused) {
+    player.resume();
+    log("Resumed.");
+  } else {
+    player.pause();
+    log(`Paused at ${formatTime(player.elapsed)}. Actors hold position on TAK Clients.`);
+  }
+  update();
+  refreshRun();
+});
+
+for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="speed"]')) {
+  radio.addEventListener("change", () => {
+    const speed = Number(radio.value) as Speed;
+    state.player?.setSpeed(speed);
+    log(`Speed ${speed}×.`);
+  });
+}
+
+function renderCues() {
+  const s = state.player?.run.scenario ?? currentScenario();
+  const list = $("cues");
+  const ticks = $("cue-ticks");
+  if (!s || !s.cues.length) {
+    list.innerHTML = `<li class="empty">This Scenario has no Cues.</li>`;
+    ticks.replaceChildren();
+    return;
+  }
+  const duration = scenarioDuration(s) || 1;
+  const elapsed = state.player?.elapsed ?? 0;
+  ticks.replaceChildren(
+    ...s.cues.map((c) => {
+      const tick = document.createElement("span");
+      tick.className = "tick";
+      tick.style.left = `${Math.min(100, (c.at / duration) * 100)}%`;
+      return tick;
+    }),
+  );
+  list.replaceChildren(
+    ...s.cues.map((cue) => {
+      const li = document.createElement("li");
+      const passed = !!state.player && cue.at <= elapsed;
+      if (passed) li.className = "passed";
+      const button = document.createElement("button");
+      button.disabled = !state.player || passed || state.busy;
+      button.title = !state.player ? "Start the Run to jump to Cues" : passed ? "Already passed: Cues only jump forward" : "";
+      const name = document.createElement("span");
+      name.textContent = cue.name;
+      const time = document.createElement("time");
+      time.textContent = formatTime(cue.at);
+      button.append(name, time);
+      button.addEventListener("click", () => {
+        const player = state.player;
+        if (!player) return;
+        try {
+          player.jumpTo(cue.name);
+          log(`Jumped to "${cue.name}" (${formatTime(cue.at)}).`);
+        } catch (err) {
+          log((err as Error).message, true);
+        }
+        refreshRun();
+      });
+      li.append(button);
+      return li;
+    }),
+  );
+}
+
+/** Update the timeline, stats, live map and Cues from the Run's clock. */
+function refreshRun() {
+  const player = state.player;
+  const s = player?.run.scenario ?? currentScenario();
+  const duration = s ? scenarioDuration(s) : 0;
+  const elapsed = player?.elapsed ?? 0;
+  $("elapsed").textContent = formatTime(elapsed);
+  $("duration").textContent = s ? formatTime(Math.round(duration)) : "–";
+  $("progress").style.width = `${duration ? Math.min(100, (elapsed / duration) * 100) : 0}%`;
+  if (player) {
+    $("items").textContent = String(player.run.itemCount);
+    $("sent").textContent = String(state.sent);
+    drawLive(elapsed);
+  }
+  renderCues();
+}
+
 bridge.onDisconnected((reason) => {
   if (!state.player) return;
   log(`Lost the connection to the TAK Server (${reason}). The Run stopped; its items may still be on TAK Clients.`, true);
@@ -304,14 +392,7 @@ bridge.onDisconnected((reason) => {
   update();
 });
 
-setInterval(() => {
-  if (!state.player) return;
-  const elapsed = state.player.elapsed;
-  $("elapsed").textContent = formatTime(elapsed);
-  $("items").textContent = String(state.player.run.itemCount);
-  $("sent").textContent = String(state.sent);
-  drawLive(elapsed);
-}, 1000);
+setInterval(() => state.player && refreshRun(), 1000);
 
 /** Data Sync owner tokens, kept per TAK Server on this tablet. */
 function tokensFor(host: string): DataSyncTokens {
@@ -349,7 +430,7 @@ function update() {
   const e = state.enrollment;
 
   const pill = $("server-status");
-  pill.textContent = running ? "Run live" : e ? `Ready · ${e.host}` : "Not set up";
+  pill.textContent = running ? (state.player?.paused ? "Run paused" : "Run live") : e ? `Ready · ${e.host}` : "Not set up";
   pill.className = `pill ${running ? "live" : e ? "ok" : ""}`;
   $("server-detail").textContent = e
     ? `Enrolled with ${e.host} as ${e.username}.`
@@ -374,7 +455,16 @@ function update() {
   start.disabled = running || state.busy || !!missing;
   start.title = missing;
   ($("reset") as HTMLButtonElement).disabled = !running || state.busy;
-  if (!running) for (const id of ["elapsed", "items", "sent"]) $(id).textContent = "–";
+  const pause = $("pause") as HTMLButtonElement;
+  pause.disabled = !running || state.busy;
+  pause.textContent = state.player?.paused ? "Resume" : "Pause";
+  pause.className = state.player?.paused ? "go" : "secondary";
+  for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="speed"]')) {
+    radio.disabled = !running;
+    radio.checked = Number(radio.value) === (state.player?.speed ?? 1);
+  }
+  if (!running) for (const id of ["items", "sent"]) $(id).textContent = "–";
+  refreshRun();
 }
 
 function formatTime(seconds: number) {

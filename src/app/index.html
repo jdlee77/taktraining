@@ -48,10 +48,28 @@
         <p id="data-sync" class="muted"></p>
         <div class="row">
           <button id="start" class="go">Start</button>
+          <button id="pause" class="secondary" disabled>Pause</button>
           <button id="reset" class="stop" disabled>Reset</button>
         </div>
+
+        <div class="timeline" aria-hidden="true">
+          <div id="progress" class="progress"></div>
+          <div id="cue-ticks"></div>
+        </div>
+        <p class="time"><span id="elapsed">00:00</span> <span class="muted">/ <span id="duration">–</span></span></p>
+
+        <fieldset class="speed">
+          <legend>Speed</legend>
+          <label><input type="radio" name="speed" value="1" checked><span>1×</span></label>
+          <label><input type="radio" name="speed" value="2"><span>2×</span></label>
+          <label><input type="radio" name="speed" value="5"><span>5×</span></label>
+          <label><input type="radio" name="speed" value="10"><span>10×</span></label>
+        </fieldset>
+
+        <h3>Cues</h3>
+        <ul id="cues" class="cues"></ul>
+
         <dl class="stats">
-          <dt>Elapsed</dt><dd id="elapsed">–</dd>
           <dt>On TAK Clients</dt><dd id="items">–</dd>
           <dt>Messages sent</dt><dd id="sent">–</dd>
         </dl>

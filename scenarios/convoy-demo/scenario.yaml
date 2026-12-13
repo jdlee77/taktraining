@@ -32,3 +32,9 @@ timeline:
       type: b-m-p-s-p-i
       position: { east: 150, north: 150 }
       remarks: Objective marked by ALPHA-1.
+
+cues:
+  - name: Objective marked
+    at: "+01:00"
+  - name: Patrol halfway
+    at: "+02:30"
