@@ -34,7 +34,20 @@ class TakBridge(
                     }
                 }
             }
-            "enrollment" -> run(id) { enrollmentJson() }
+            "enrollment" -> run(id) {
+                if (certs.hasOutdatedKey) {
+                    val host = certs.enrollment?.host ?: "the TAK Server"
+                    certs.forget()
+                    event(
+                        "notice",
+                        JSONObject.quote(
+                            "This tablet's certificate was made by an earlier version of the app and can't be used. " +
+                                "Scan an enrollment QR code again (you may need a new one from the TAK Server).",
+                        ),
+                    )
+                }
+                enrollmentJson()
+            }
             "forgetEnrollment" -> run(id) { server.disconnect(); certs.forget(); "null" }
             "connect" -> run(id) { server.connect(); "null" }
             "disconnect" -> run(id) { server.disconnect(); "null" }

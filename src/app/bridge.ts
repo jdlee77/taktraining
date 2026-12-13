@@ -24,6 +24,8 @@ export interface NativeBridge extends TakApi {
   send(cotXml: string): void;
   /** Called if the CoT connection drops. */
   onDisconnected(handler: (reason: string) => void): void;
+  /** Called with messages from the app for the Presenter, such as needing to enroll again. */
+  onNotice(handler: (message: string) => void): void;
 }
 
 /** What the Android app exposes as window.TakNative (see TakBridge.kt). */
@@ -46,6 +48,7 @@ class AndroidBridge implements NativeBridge {
   private next = 0;
   private readonly waiting = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   private disconnected: ((reason: string) => void) | undefined;
+  private notice: ((message: string) => void) | undefined;
 
   constructor(private readonly android: AndroidInterface) {
     window.__takNative = {
@@ -59,6 +62,7 @@ class AndroidBridge implements NativeBridge {
       },
       event: (name, dataJson) => {
         if (name === "disconnected") this.disconnected?.(String(JSON.parse(dataJson)));
+        if (name === "notice") this.notice?.(String(JSON.parse(dataJson)));
       },
     };
   }
@@ -78,6 +82,7 @@ class AndroidBridge implements NativeBridge {
   disconnect = () => this.call<void>("disconnect");
   send = (cotXml: string) => this.android.send(cotXml);
   onDisconnected = (handler: (reason: string) => void) => void (this.disconnected = handler);
+  onNotice = (handler: (message: string) => void) => void (this.notice = handler);
   request = (method: string, path: string, jsonBody?: unknown, headers: Record<string, string> = {}) =>
     this.call<TakApiResponse>("request", [method, path, jsonBody === undefined ? null : JSON.stringify(jsonBody), headers]);
 }
@@ -110,6 +115,7 @@ export class MockBridge implements NativeBridge {
     this.sent.push(cotXml);
   }
   onDisconnected() {}
+  onNotice() {}
   async request(method: string, path: string, jsonBody?: unknown): Promise<TakApiResponse> {
     // Owner tokens aren't checked here; the Node tests cover that against a stricter fake.
     const url = new URL(path, "https://mock");

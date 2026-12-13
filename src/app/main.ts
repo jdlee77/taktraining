@@ -382,6 +382,8 @@ function refreshRun() {
   renderCues();
 }
 
+bridge.onNotice((message) => log(message, true));
+
 bridge.onDisconnected((reason) => {
   if (!state.player) return;
   log(`Lost the connection to the TAK Server (${reason}). The Run stopped; its items may still be on TAK Clients.`, true);
