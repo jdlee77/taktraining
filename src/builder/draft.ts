@@ -44,6 +44,8 @@ export interface DraftActor {
   id: string;
   callsign: string;
   type: string;
+  /** An iconset icon ("UID/group/file.png"), drawn by TAK Clients that have the iconset. */
+  icon?: string;
   remarks?: string;
   team?: { role: TeamRole; color: TeamColor };
   /** Seconds into the Run. */
@@ -61,6 +63,8 @@ export interface DraftMarker extends LatLon {
   id: string;
   callsign: string;
   type: string;
+  /** An iconset icon ("UID/group/file.png"), drawn by TAK Clients that have the iconset. */
+  icon?: string;
   remarks?: string;
   at: number;
   until?: number;
@@ -223,6 +227,7 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
   if (d.wizard) builder.wizard = JSON.parse(JSON.stringify(d.wizard));
 
   // Write the oldest format that holds everything, so older Presenter apps can still play it.
+  const needs5 = [...d.actors, ...d.markers].some((x) => x.icon);
   const needs4 = d.routes.length + d.shapes.length + d.alerts.length + d.chats.length > 0;
   const needs3 = d.actors.some((a) => a.follow || a.path.points.some((p) => p.alt !== undefined || p.arrive !== undefined || p.orbit));
   const until = (u: number | undefined) => (u !== undefined ? { until: at(u) } : {});
@@ -230,7 +235,7 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
   const timeline: { at: number; event: Record<string, unknown> }[] = [
     ...d.markers.map((m) => ({
       at: m.at,
-      event: { marker: { id: m.id, callsign: m.callsign, type: m.type, position: pos(m), ...remarks(m.remarks), ...until(m.until) } },
+      event: { marker: { id: m.id, callsign: m.callsign, type: m.type, ...(m.icon ? { icon: m.icon } : {}), position: pos(m), ...remarks(m.remarks), ...until(m.until) } },
     })),
     ...d.routes.map((r) => ({
       at: r.at,
@@ -267,7 +272,7 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
     ...d.chats.map((c) => ({ at: c.at, event: { chat: { id: c.id, from: c.from, text: c.text } } })),
   ];
   return {
-    version: needs4 ? 4 : needs3 ? 3 : 2,
+    version: needs5 ? 5 : needs4 ? 4 : needs3 ? 3 : 2,
     name: d.name,
     ...(d.description.trim() ? { description: d.description.trim() } : {}),
     placement: forPreview ? "fixed" : d.placement,
@@ -275,6 +280,7 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
       id: a.id,
       callsign: a.callsign,
       type: a.type,
+      ...(a.icon ? { icon: a.icon } : {}),
       ...(a.remarks ? { remarks: a.remarks } : {}),
       ...(a.team ? { team: { ...a.team } } : {}),
       ...(a.follow
@@ -352,6 +358,7 @@ export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
       id: a.id,
       callsign: a.callsign,
       type: a.type,
+      ...(a.icon ? { icon: a.icon } : {}),
       ...(a.remarks ? { remarks: a.remarks } : {}),
       ...(a.team ? { team: { ...a.team } } : {}),
       appear: a.follow ? 0 : a.appear,
@@ -383,6 +390,7 @@ export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
             id: e.marker.id,
             callsign: e.marker.callsign,
             type: e.marker.type,
+            ...(e.marker.icon ? { icon: e.marker.icon } : {}),
             ...(e.marker.remarks ? { remarks: e.marker.remarks } : {}),
             ...place(e.marker.position),
             at: e.at,

@@ -10,4 +10,4 @@ The Scenario Builder must offer the whole MIL-STD-2525 symbol set, including air
 
 ## Public safety
 
-The picker's Public safety groups (src/builder/public-safety.ts) list warfighting symbols under everyday names, such as "Police unit" for Civilian Law Enforcement. The 2525C Emergency Management scheme (fire apparatus, EOC, triage, incidents, federal agencies) is still left out: CoT types encode only the warfighting scheme, so TAK Clients wouldn't draw those symbols. They'll come from iconsets, which TAK Clients do draw.
+The picker's Public safety groups (src/builder/public-safety.ts) list warfighting symbols under everyday names, such as "Police unit" for Civilian Law Enforcement. The 2525C Emergency Management scheme (fire apparatus, EOC, triage, incidents, federal agencies) is still left out: CoT types encode only the warfighting scheme, so TAK Clients wouldn't draw those symbols. Fire resources and incident places come from the project's own iconset instead (ADR-0005).

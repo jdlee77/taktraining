@@ -134,4 +134,33 @@ actors:
     run.advanceTo(20, now);
     expect(sent).toEqual([]);
   });
+
+  it("sends an iconset icon with the CoT type, for TAK Clients that have the iconset", () => {
+    const icon = "7f1e61be-f2f4-4b91-baad-b21f63da404b/Fire/engine.png";
+    const withIcons = parseScenario(`
+version: 5
+name: Icons
+placement: fixed
+actors:
+  - id: e1
+    callsign: ENGINE-1
+    type: a-f-G-E-V-U
+    icon: ${icon}
+    path: { speed: 1, points: [{ lat: 27.95, lon: -82.46 }] }
+timeline:
+  - at: 0
+    marker: { id: icp, callsign: ICP, type: a-f-G-I, icon: 7f1e61be-f2f4-4b91-baad-b21f63da404b/Incident/icp.png, position: { lat: 27.95, lon: -82.46 } }
+`);
+    const sent: string[] = [];
+    new Run(withIcons, (xml) => sent.push(xml), { id: "r1" }).advanceTo(0, now);
+    expect(sent[0]).toContain('type="a-f-G-E-V-U"');
+    expect(sent[0]).toContain(`<usericon iconsetpath="${icon}"/>`);
+    expect(sent[1]).toContain('<usericon iconsetpath="7f1e61be-f2f4-4b91-baad-b21f63da404b/Incident/icp.png"/>');
+    expect(() => parseScenario(`
+name: Bad
+placement: fixed
+actors:
+  - { id: a, callsign: A, type: a-f-G, icon: engine.png, path: { speed: 1, points: [{ lat: 1, lon: 1 }] } }
+`)).toThrow(/iconset icon/);
+  });
 });

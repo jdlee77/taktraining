@@ -18,6 +18,8 @@ import {
 import { History } from "./history.ts";
 import { NOT_YET, PUBLIC_SAFETY, searchPublicSafety } from "./public-safety.ts";
 import { colorForType, iconFor, iconImage } from "./icons.ts";
+import { fallbackType, iconAt, ICONS, ICONSET_FILE, iconsetPath, searchIcons, type IconsetIcon } from "../iconset.ts";
+import { makeIconsetZip } from "./iconset-png.ts";
 import { findIssues, type Issue } from "./issues.ts";
 import { addImported, ImportError, readGeoFile, type Imported, type LinesAs } from "./importer.ts";
 import { DEFAULT_ROUTING, RoadError, snapToRoads, type RoadProfile } from "./roads.ts";
@@ -404,7 +406,7 @@ function renderItems() {
         "aria-selected": String(selection?.kind === kind && selection.id === item.id),
         onclick: () => select({ kind, id: item.id }, { pan: true }),
       },
-      iconImage(item.type, 22),
+      iconImage(item.type, 22, item.icon),
       h("div", {}, h("div", {}, item.callsign || "(no callsign)"), h("div", { class: "meta" }, meta)),
       item.side ? h("span", { class: "side-dot", style: `background:${sideColor(item.side)}`, title: draft.sides.find((s) => s.id === item.side)?.name }) : null,
     );
@@ -456,9 +458,10 @@ $("side-filter").addEventListener("change", (e) => {
 });
 
 $("add-actor").addEventListener("click", () =>
-  openSymbolPicker({ title: "Choose the new Actor's symbol", current: "a-f-G-U-C" }, (type) => {
+  openSymbolPicker({ title: "Choose the new Actor's symbol", current: "a-f-G-U-C" }, (type, icon) => {
     const sym = findSymbol(type);
-    const base = (sym?.name ?? ATAK_MARKERS.find((m) => m.type === type)?.name ?? "UNIT").split(/[\s(/]/)[0].toUpperCase();
+    const own = iconAt(icon);
+    const base = (own ? own.label.replace(/^Fire (?=engine)/, "") : sym?.name ?? ATAK_MARKERS.find((m) => m.type === type)?.name ?? "UNIT").split(/[\s(/]/)[0].toUpperCase();
     const callsigns = new Set([...draft.actors, ...draft.markers].map((x) => x.callsign));
     let n = 1;
     while (callsigns.has(`${base}-${n}`)) n++;
@@ -470,6 +473,7 @@ $("add-actor").addEventListener("click", () =>
         id,
         callsign,
         type,
+        ...(icon ? { icon } : {}),
         appear: 0,
         ...(sideFilter !== "all" && sideFilter !== "none" ? { side: sideFilter } : {}),
         path: { speed, end: "hold", points: [] },
@@ -570,8 +574,14 @@ function identityFields(kind: "actor" | "marker", item: DraftActor | DraftMarker
       h("button", {
         class: "secondary symbol-button",
         dataset: { key: "symbol" },
-        onclick: () => openSymbolPicker({ title: `Symbol for ${item.callsign}`, current: item.type }, (type) => changeItem(kind, item.id, (x) => (x.type = type))),
-      }, iconImage(item.type, 30), h("span", {}, describeType(item.type), h("br"), h("small", { class: "muted" }, item.type))),
+        onclick: () => openSymbolPicker({ title: `Symbol for ${item.callsign}`, current: item.type }, (type, icon) => changeItem(kind, item.id, (x) => {
+          x.type = type;
+          if (icon) x.icon = icon;
+          else delete x.icon;
+        })),
+      }, iconImage(item.type, 30, item.icon), iconAt(item.icon)
+        ? h("span", {}, iconAt(item.icon)!.label, h("br"), h("small", { class: "muted" }, `Iconset icon; without the iconset: ${describeType(item.type)}`))
+        : h("span", {}, describeType(item.type), h("br"), h("small", { class: "muted" }, item.type))),
     ),
     parsed
       ? h("div", { class: "field" }, "Affiliation", affiliationControl(parsed.affiliation, (a) => changeItem(kind, item.id, (x) => (x.type = withAffiliation(x.type, a)))))
@@ -1481,10 +1491,10 @@ const recentSymbols = (): string[] => {
   }
 };
 
-let pickHandler: ((type: string) => void) | null = null;
+let pickHandler: ((type: string, icon?: string) => void) | null = null;
 let pickAffiliation: Affiliation = "f";
 
-function openSymbolPicker(opts: { title: string; current: string }, onPick: (type: string) => void) {
+function openSymbolPicker(opts: { title: string; current: string }, onPick: (type: string, icon?: string) => void) {
   pickHandler = onPick;
   pickAffiliation = (AFFILIATIONS.find((a) => a.code === affiliationOf(opts.current))?.code ?? "f") as Affiliation;
   $("symbol-title").textContent = opts.title;
@@ -1497,7 +1507,8 @@ function openSymbolPicker(opts: { title: string; current: string }, onPick: (typ
   dim.replaceChildren(
     h("option", { value: "pinned" }, "Most used and recent"),
     h("optgroup", { label: "Public safety" },
-      h("option", { value: "ps" }, `All public safety (${psCount})`),
+      ...(["Fire", "Incident"] as const).map((g) => h("option", { value: `icons:${g}` }, `${g === "Fire" ? "Fire resources" : "Incident places"}: iconset (${ICONS.filter((i) => i.group === g).length})`)),
+      h("option", { value: "ps" }, `All public safety (${psCount + ICONS.length})`),
       ...PUBLIC_SAFETY.map((g) => h("option", { value: `ps:${g.id}` }, `${g.name} (${g.entries.length})`)),
     ),
     h("optgroup", { label: "Every 2525C symbol, by kind" },
@@ -1514,19 +1525,31 @@ function openSymbolPicker(opts: { title: string; current: string }, onPick: (typ
   $("symbol-search").focus();
 }
 
-function pick(type: string) {
-  const recent = [type.replace(/^a-[a-z]-/, "a-?-"), ...recentSymbols().filter((t) => t !== type.replace(/^a-[a-z]-/, "a-?-"))].slice(0, 12);
+function pick(type: string, icon?: IconsetIcon) {
+  const key = icon ? `icon:${icon.id}` : type.replace(/^a-[a-z]-/, "a-?-");
+  const recent = [key, ...recentSymbols().filter((t) => t !== key)].slice(0, 12);
   localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
   $<HTMLDialogElement>("symbol-dialog").close();
-  pickHandler?.(type);
+  pickHandler?.(type, icon ? iconsetPath(icon) : undefined);
   pickHandler = null;
 }
+
+/** The iconset's note in the picker, with the download. */
+const iconsetNote = () =>
+  h("li", { class: "group note" },
+    "Fire resources and incident places from the TAK Training iconset. TAK Clients that have the iconset show these icons; the others show the standard symbol in brackets. ",
+    h("button", { type: "button", class: "secondary small", onclick: () => void downloadIconset() }, "Download the iconset"));
 
 function renderSymbolResults() {
   const query = $<HTMLInputElement>("symbol-search").value;
   const dim = $<HTMLSelectElement>("symbol-dimension").value;
   const button = (type: string, name: string, detail: string) =>
     h("li", {}, h("button", { type: "button", onclick: () => pick(type), title: type }, iconImage(type, 28), h("span", {}, name, h("small", {}, detail))));
+  const iconButton = (i: IconsetIcon) => {
+    const type = fallbackType(i, pickAffiliation);
+    return h("li", {}, h("button", { type: "button", onclick: () => pick(type, i), title: iconsetPath(i) },
+      iconImage(type, 28, iconsetPath(i)), h("span", {}, i.label, h("small", {}, `${i.group} icon (${findSymbol(type)?.name ?? type})`))));
+  };
   const entry = (s: SymbolEntry) => button(cotType(pickAffiliation, s.dimension, s.fn), s.name, [DIMENSIONS[s.dimension], s.parents].filter(Boolean).join(" › "));
   // A public safety entry: its everyday name, with the 2525C name underneath.
   const psEntry = (x: { dimension: string; fn: string; label: string }) => {
@@ -1535,16 +1558,21 @@ function renderSymbolResults() {
   };
   const items: HTMLElement[] = [];
   if (query.trim()) {
+    const icons = searchIcons(query);
+    if (icons.length) {
+      items.push(h("li", { class: "group" }, "Fire and incident icons"));
+      items.push(...icons.map(iconButton));
+    }
     const ps = searchPublicSafety(query);
     if (ps.length) {
       items.push(h("li", { class: "group" }, "Public safety"));
       items.push(...ps.map(({ entry: x }) => psEntry(x)));
     }
     if (NOT_YET.test(query)) {
-      items.push(h("li", { class: "group note" }, "TAK Clients have no fire, EOC, triage, incident or federal agency symbols. Fire resources use stand-ins (under Public safety → Fire and wildland); real icons will come with iconset support."));
+      items.push(h("li", { class: "group note" }, "There are no federal agency symbols yet: use Police unit or Law enforcement unit, with a callsign that says which agency."));
     }
     const found = searchSymbols(query, 120);
-    if (ps.length && found.length) items.push(h("li", { class: "group" }, "Every 2525C symbol"));
+    if ((ps.length || icons.length) && found.length) items.push(h("li", { class: "group" }, "Every 2525C symbol"));
     items.push(...found.map(entry));
     const markers = ATAK_MARKERS.filter((m) => m.name.toLowerCase().includes(query.toLowerCase()));
     items.push(...markers.map((m) => button(m.type, m.name, "ATAK marker")));
@@ -1554,7 +1582,10 @@ function renderSymbolResults() {
     if (recent.length) {
       items.push(h("li", { class: "group" }, "Recent"));
       for (const r of recent) {
-        if (r.startsWith("a-?-")) {
+        if (r.startsWith("icon:")) {
+          const i = ICONS.find((x) => x.id === r.slice(5));
+          if (i) items.push(iconButton(i));
+        } else if (r.startsWith("a-?-")) {
           const p = parseCotType(r.replace("a-?-", "a-f-"));
           const s = p && CATALOGUE.find((x) => x.dimension === p.dimension && x.fn === p.fn);
           if (s) items.push(entry(s));
@@ -1569,13 +1600,19 @@ function renderSymbolResults() {
       const s = CATALOGUE.find((x) => x.dimension === d && x.fn === fn);
       if (s) items.push(entry(s));
     }
+  } else if (dim.startsWith("icons:")) {
+    items.push(iconsetNote());
+    items.push(...ICONS.filter((i) => i.group === dim.slice(6)).map(iconButton));
   } else if (dim === "ps" || dim.startsWith("ps:")) {
+    if (dim === "ps") {
+      items.push(h("li", { class: "group" }, "Fire and incident icons"), iconsetNote(), ...ICONS.map(iconButton));
+    }
     for (const g of PUBLIC_SAFETY.filter((g) => dim === "ps" || dim === `ps:${g.id}`)) {
       items.push(h("li", { class: "group" }, g.name));
       if (g.note) items.push(h("li", { class: "group note" }, g.note));
       items.push(...g.entries.map(psEntry));
     }
-    items.push(h("li", { class: "group note" }, "EOC, triage, incident and federal agency symbols will come with iconset support: TAK Clients don't draw them from a CoT type."));
+
   } else if (dim === "atak") {
     items.push(...ATAK_MARKERS.map((m) => button(m.type, m.name, m.type)));
   } else {
@@ -1647,8 +1684,8 @@ let markerMarkers = new Map<string, L.Marker>();
 
 const latLon = (ll: L.LatLng): LatLon => ({ lat: ll.lat, lon: ll.lng });
 
-function symbolIcon(type: string, classes = "") {
-  const icon = iconFor(type, 24);
+function symbolIcon(type: string, classes = "", iconsetPath?: string) {
+  const icon = iconFor(type, 24, iconsetPath);
   return L.divIcon({
     html: icon.svg,
     className: `symbol-icon ${classes}`,
@@ -1705,7 +1742,7 @@ function renderMap() {
 
     const start = startOf(a.id);
     const m = L.marker([start?.lat ?? 0, start?.lon ?? 0], {
-      icon: symbolIcon(a.type, selected ? "selected" : ""),
+      icon: symbolIcon(a.type, selected ? "selected" : "", a.icon),
       keyboard: false,
       bubblingMouseEvents: false,
     });
@@ -1721,7 +1758,7 @@ function renderMap() {
   for (const mk of draft.markers) {
     const selected = selection?.kind === "marker" && selection.id === mk.id;
     const m = L.marker([mk.lat, mk.lon], {
-      icon: symbolIcon(mk.type, selected ? "selected" : ""),
+      icon: symbolIcon(mk.type, selected ? "selected" : "", mk.icon),
       draggable: tool === "select",
       keyboard: false,
       bubblingMouseEvents: false,
@@ -2718,28 +2755,50 @@ function blockedByErrors(doing: string): boolean {
 }
 const warningsNote = () => (issues.length ? ` (${issues.length} warning${issues.length === 1 ? "" : "s"})` : "");
 
+/**
+ * Saves a file: a download in a browser; in the app (a WebView can't download), the
+ * app asks where to save it. Returns where it went, or null if it didn't.
+ */
+async function saveBytes(name: string, bytes: Uint8Array): Promise<string | null> {
+  if (IN_APP) {
+    try {
+      return await appBridge().saveFile(name, bytes, "application/zip");
+    } catch (err) {
+      toast((err as Error).message, true);
+      return null;
+    }
+  }
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/zip" }));
+  const a = h("a", { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return name;
+}
+
+/** Fire and incident icons need the iconset on Participants' TAK Clients. */
+const usesIconset = () => [...draft.actors, ...draft.markers].some((x) => iconAt(x.icon));
+const iconsetReminder = () => (usesIconset() ? " It uses fire or incident icons: Participants' TAK Clients need the TAK Training iconset (Download the iconset, under Symbol) to show them." : "");
+
+async function downloadIconset() {
+  try {
+    const saved = await saveBytes(ICONSET_FILE, await makeIconsetZip());
+    if (saved) toast(`Saved ${saved}. Import it on each TAK Client (in ATAK: Import → Local SD; CloudTAK and WinTAK have their own iconset import). Then fire and incident icons show on their maps.`);
+  } catch (err) {
+    toast(`Couldn't make the iconset: ${(err as Error).message}`, true);
+  }
+}
+
 $("export").addEventListener("click", async () => {
   if (blockedByErrors("exporting")) return;
   try {
     const folder = folderName(draft);
-    const bytes = writeScenarioZip(folder, toYaml(draft));
-    if (IN_APP) {
-      // A WebView can't download: the app asks where to save it.
-      try {
-        const saved = await appBridge().saveFile(`${folder}.zip`, bytes, "application/zip");
-        toast(`Saved ${saved}${warningsNote()}. Share it to another tablet and use Import Scenario (.zip) there.`);
-      } catch (err) {
-        toast((err as Error).message, true);
-      }
-      return;
-    }
-    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/zip" }));
-    const a = h("a", { href: url, download: `${folder}.zip` });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    toast(`Exported ${folder}.zip${warningsNote()}. In the Presenter app, tap Import Scenario (.zip).`);
+    const saved = await saveBytes(`${folder}.zip`, writeScenarioZip(folder, toYaml(draft)));
+    if (!saved) return;
+    toast(IN_APP
+      ? `Saved ${saved}${warningsNote()}. Share it to another tablet and use Import Scenario (.zip) there.${iconsetReminder()}`
+      : `Exported ${saved}${warningsNote()}. In the Presenter app, tap Import Scenario (.zip).${iconsetReminder()}`);
   } catch (err) {
     toast(`Couldn't export: ${(err as Error).message}`, true);
   }

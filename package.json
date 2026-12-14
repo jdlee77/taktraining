@@ -14,6 +14,7 @@
     "build:web": "node scripts/build-web.mjs",
     "build:apk": "npm run build:web && cd android && gradle assembleRelease",
     "build:builder": "node scripts/build-builder.mjs",
+    "build:iconset": "node scripts/build-iconset.mjs",
     "symbols": "node scripts/gen-symbols.mjs",
     "build:pages": "node scripts/build-pages.mjs"
   },

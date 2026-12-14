@@ -300,18 +300,36 @@ Under **Selected**, give the Actor:
 - Optionally, a **Team Role** and **colour**. With them, TAK Clients show the Actor as a TAK user (a coloured team dot with a role such as Team Lead, RTO or Medic) rather than as a unit symbol. Use this to simulate people carrying ATAK.
 - Optionally, **remarks**: text Participants see when they tap the Actor.
 
-> **Fire resources.** TAK Clients have no fire symbols, so **Public safety → Fire and wildland** uses the closest standard symbols as stand-ins, for example:
-> - Fire engine: utility vehicle.
-> - Brush engine: pickup truck.
-> - Water tender: cross-country truck.
-> - Hand crew: engineer unit.
-> - Dozer.
-> - Helitack: civil helicopter.
-> - Air tanker: tanker aircraft.
->
-> Give them callsigns that say what they are (ENGINE-1, CREW-2, DOZER-1, TANKER-1). Real fire icons, along with EOC, triage and incident symbols, will come with iconset support.
+> **Fire resources and incident places** (engines, crews, dozers, helitack, the ICP, staging, triage, spot fires...) have their own icons: see [Fire and incident icons](#fire-and-incident-icons-the-tak-training-iconset) below.
 
 ![The Items tab](user-guide/04-items-tab.png)
+
+### Fire and incident icons: the TAK Training iconset
+
+MIL-STD-2525C, the symbol set TAK Clients draw from a CoT type, has no fire apparatus and no incident places. The Builder adds them as an **iconset**: a set of icons that ATAK, WinTAK and CloudTAK can import and then draw by name.
+
+![Fire resources in the symbol picker](user-guide/27-iconset-picker.png)
+
+In the symbol picker, choose **Fire resources: iconset** or **Incident places: iconset** (both under Public safety), or just search ("engine", "dozer", "command post", "staging", "triage"):
+
+| Fire resources | Incident places |
+|---|---|
+| Fire engine, brush engine, ladder truck, water tender, chief / command vehicle, rescue unit, hazmat unit, firefighter, hand crew, dozer, helicopter (helitack), air tanker, air attack / lead plane, fire drone | Fire, spot fire, point of origin, incident command post (ICP), emergency operations center (EOC), staging area, incident base, camp, helibase, helispot / landing zone, drop point, lookout, safety zone, evacuation / assembly point, road block, water source, shelter, fire station, triage area, casualty collection point, hazardous materials, hazard / incident, structure threatened, structure destroyed |
+
+Each icon also carries a standard symbol, shown in brackets in the picker (a fire engine is a utility vehicle, a hand crew an engineer unit). That symbol is what TAK Clients **without** the iconset draw, so a Scenario still plays everywhere. For fire resources the **Affiliation** buttons change that symbol; the icon itself is always red.
+
+**Put the iconset on Participants' devices** before the exercise, once per device:
+
+1. In the symbol picker, tap **Download the iconset**. You get `taktraining-iconset.zip` (on the tablet, the app asks where to save it).
+2. Copy it to each device and import it:
+   - **ATAK**: Import → Local SD, then pick the zip. ATAK recognises it as an iconset by the `iconset.xml` inside.
+   - **CloudTAK** and **WinTAK**: use their own iconset import.
+3. Or ask your TAK Server administrator to push it to everyone.
+
+Don't rename the zip's contents or edit `iconset.xml`: Scenarios find the icons by the iconset's ID. **Export zip** reminds you when a Scenario uses these icons.
+
+The [wizard](#4-quick-start-the-scenario-wizard) uses them too: with Fire playing, engines, crews, dozers, helitack and air tankers get fire icons, and command posts, staging, the incident, spot fires, search bases and landing zones get incident icons.
+
 
 The **Items** tab lists everything grouped by Side. Tap an item to select it, which also centres the map on it.
 
@@ -753,7 +771,7 @@ The Builder writes the same file you can write in a text editor. A Scenario is a
 ### Top level
 
 ```yaml
-version: 4                    # file format; 4 is current
+version: 5                    # file format; 5 is current
 name: Downtown pursuit
 description: >
   What happens and what Participants should notice.
@@ -784,6 +802,7 @@ actors:
   - id: suspect-1             # unique; used by follow, alert and chat
     callsign: SUSPECT-1       # shown on TAK Clients
     type: a-h-G-E-V-C         # CoT type: hostile ground civilian vehicle
+    # icon: 7f1e61be-f2f4-4b91-baad-b21f63da404b/Fire/engine.png   # optional (format 5): an iconset icon, drawn instead by TAK Clients that have the iconset
     appear: "+00:00"          # optional; default 0
     remarks: Stolen silver sedan.   # optional
     team: { role: Team Lead, color: Cyan }   # optional: show as a TAK user (roles: Team Member, Team Lead, HQ, Sniper, Medic, Forward Observer, RTO, K9)
@@ -835,6 +854,7 @@ timeline:
       id: cp
       callsign: COMMAND POST
       type: a-f-G-U-U-S-O      # any CoT type (friendly command operations)
+      icon: 7f1e61be-f2f4-4b91-baad-b21f63da404b/Incident/icp.png   # optional (format 5): iconset UID/group/file
       position: { lat: 27.9425, lon: -82.4560 }
       remarks: Incident command.
       until: "+06:00"          # optional: removed at

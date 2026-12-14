@@ -1,5 +1,6 @@
 /** Map and list icons for symbols, drawn with milsymbol (2525C) or as simple ATAK-style markers. */
 import ms from "milsymbol";
+import { iconAt } from "../iconset.ts";
 import { affiliationOf, sidcFor } from "./symbols.ts";
 
 export interface Icon {
@@ -21,11 +22,23 @@ export function colorForType(type: string): string {
   return AFFILIATION_COLORS[affiliationOf(type) ?? ""] ?? "#e8d15a";
 }
 
-export function iconFor(type: string, size = 26): Icon {
-  const key = `${type}|${size}`;
+/**
+ * The icon for an item: its iconset icon if it has one of ours, otherwise its CoT
+ * type's symbol (which is also what TAK Clients without the iconset draw).
+ */
+export function iconFor(type: string, size = 26, iconsetPath?: string): Icon {
+  const key = `${type}|${size}|${iconsetPath ?? ""}`;
   const hit = cache.get(key);
   if (hit) return hit;
   let icon: Icon;
+  const own = iconAt(iconsetPath);
+  if (own) {
+    // Iconset icons are square and fill their box, so they look bigger than a 2525 frame.
+    const s = Math.round(size * 1.1);
+    icon = { svg: own.svg.replace('width="64" height="64"', `width="${s}" height="${s}"`), width: s, height: s, anchor: { x: s / 2, y: s / 2 } };
+    cache.set(key, icon);
+    return icon;
+  }
   const sidc = sidcFor(type);
   const symbol = sidc ? new ms.Symbol(sidc, { size }) : undefined;
   if (symbol && symbol.isValid()) {
@@ -47,8 +60,8 @@ export function iconFor(type: string, size = 26): Icon {
 }
 
 /** An <img> for lists and the symbol picker. */
-export function iconImage(type: string, size = 26): HTMLImageElement {
-  const icon = iconFor(type, size);
+export function iconImage(type: string, size = 26, iconsetPath?: string): HTMLImageElement {
+  const icon = iconFor(type, size, iconsetPath);
   const img = new Image(icon.width, icon.height);
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(icon.svg)}`;
   img.alt = "";

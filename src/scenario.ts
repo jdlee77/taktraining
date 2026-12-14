@@ -2,7 +2,7 @@ import { parse } from "yaml";
 import { z } from "zod";
 
 /** The newest Scenario format this code understands. Older formats are still read. */
-export const SCENARIO_FORMAT = 4;
+export const SCENARIO_FORMAT = 5;
 
 /** A position relative to the Anchor, in metres east and north of it. */
 const Relative = z.object({ east: z.number(), north: z.number() }).strict();
@@ -23,6 +23,11 @@ const Offset = z.union([
 
 const Id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase letters, digits and dashes");
 const CotType = z.string().regex(/^[a-z](-[A-Za-z0-9]+)*$/, "expected a CoT type such as a-f-G-U-C");
+/**
+ * Format 5: an icon from an iconset, as "iconset UID/group/file.png". TAK Clients with
+ * that iconset draw it; the others draw the CoT type.
+ */
+const IconsetPath = z.string().regex(/^[^/\s]+\/[^/]+\/[^/]+\.(png|jpe?g|gif|bmp)$/i, "expected an iconset icon such as 7f1e61be-…/Fire/engine.png");
 
 /** What a waypoint of a Path can say besides where it is. */
 const PointExtras = {
@@ -75,6 +80,7 @@ const Actor = z
     callsign: z.string().min(1),
     /** CoT type, e.g. a-f-G-U-C for a friendly ground unit. */
     type: CotType,
+    icon: IconsetPath.optional(),
     remarks: z.string().optional(),
     /** Make the Actor look like a TAK user with this team role and colour. */
     team: z.object({ role: z.enum(TEAM_ROLES), color: z.enum(TEAM_COLORS) }).strict().optional(),
@@ -112,6 +118,7 @@ const MarkerEvent = z
         id: Id,
         callsign: z.string().min(1),
         type: CotType.default("b-m-p-s-m"),
+        icon: IconsetPath.optional(),
         position: Position,
         remarks: z.string().optional(),
         /** When the marker is removed from TAK Clients again. */

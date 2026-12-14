@@ -98,9 +98,9 @@ export class Run {
           track: { course: state.course, speed: paused ? 0 : state.speed },
           remarks: actor.remarks,
           dataSync: this.dataSync,
-          detailXml: actor.team
-            ? `<__group name="${escape(actor.team.color)}" role="${escape(actor.team.role)}"/>`
-            : undefined,
+          detailXml:
+            (actor.team ? `<__group name="${escape(actor.team.color)}" role="${escape(actor.team.role)}"/>` : "") +
+            userIcon(actor.icon),
         }),
       );
       this.remember(uid, actor.type);
@@ -150,6 +150,7 @@ export class Run {
           position: resolve(marker.position, this.anchor),
           callsign: marker.callsign,
           remarks: marker.remarks,
+          detailXml: userIcon(marker.icon),
         }),
       );
       this.remember(uid, marker.type);
@@ -396,4 +397,9 @@ export class RunPlayer {
   private queue(work: () => Promise<void>): void {
     this.pending = this.pending.then(work).catch((e: Error) => this.options.onError?.(e));
   }
+}
+
+/** An iconset icon, for TAK Clients that have the iconset. */
+function userIcon(path: string | undefined): string {
+  return path ? `<usericon iconsetpath="${escape(path)}"/>` : "";
 }

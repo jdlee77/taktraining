@@ -143,4 +143,25 @@ describe("the Scenario wizard", () => {
     expect(draft.anchor).toEqual(off(1500, 1200));
     expect(errors(draft)).toEqual([]);
   });
+
+  it("draws fire resources and incident places with the TAK Training iconset", async () => {
+    const { draft } = await buildDraft(answered("wildfire", { air: true }));
+    const iconOf = (callsign: string) => [...draft.actors, ...draft.markers].find((x) => x.callsign === callsign)?.icon?.split("/").slice(1).join("/");
+    expect(iconOf("ENGINE-1")).toBe("Fire/engine.png");
+    expect(iconOf("CREW-1")).toBe("Fire/hand-crew.png");
+    expect(iconOf("DOZER-1")).toBe("Fire/dozer.png");
+    expect(iconOf("HELITACK-1")).toBe("Fire/helicopter.png");
+    expect(iconOf("TANKER-1")).toBe("Fire/air-tanker.png");
+    expect(iconOf("ICP")).toBe("Incident/icp.png");
+    expect(iconOf("SPOT FIRE")).toBe("Incident/spot-fire.png");
+    const yaml = toYaml(draft);
+    expect(yaml).toContain("version: 5");
+    const back = parseScenario(yaml);
+    expect(back.actors.find((x) => x.callsign === "ENGINE-1")?.icon).toMatch(/\/Fire\/engine\.png$/);
+    expect(fromScenario(back, here).markers.find((m) => m.callsign === "ICP")?.icon).toMatch(/\/Incident\/icp\.png$/);
+    // Other services keep plain symbols for their units; a command post is a command post.
+    const law = (await buildDraft(answered("pursuit", { air: true }))).draft;
+    expect(law.actors.every((x) => !x.icon)).toBe(true);
+    expect(law.markers.find((m) => m.callsign === "COMMAND POST")?.icon).toMatch(/\/Incident\/icp\.png$/);
+  });
 });

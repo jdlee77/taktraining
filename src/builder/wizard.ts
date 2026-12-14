@@ -5,6 +5,7 @@
  * turns the plan into an ordinary draft. Nothing here guesses a position from text:
  * every place comes from a tap, or is worked out from the tapped ones.
  */
+import { ICONS, iconsetPath } from "../iconset.ts";
 import { bearing, destination, distance } from "../geo.ts";
 import type { AlertKind, LatLon, PathEnd } from "../scenario.ts";
 import {
@@ -411,9 +412,15 @@ class Planner {
     return id;
   }
 
+  /** A fire resource's icon from the TAK Training iconset, when the fire service is playing. */
+  private fireIcon(type: string): { icon?: string } {
+    const id = this.a.service === "fire" ? FIRE_ICONS[type] : undefined;
+    return id ? { icon: icon(id) } : {};
+  }
+
   actor(callsign: string, type: string, side: string, speed: number, points: DraftPoint[], opts: { appear?: number; end?: PathEnd; snap?: RoadProfile; remarks?: string } = {}): DraftActor {
     const actor: DraftActor = {
-      id: this.id(callsign), callsign, type, side, appear: round(opts.appear ?? 0),
+      id: this.id(callsign), callsign, type, ...this.fireIcon(type), side, appear: round(opts.appear ?? 0),
       path: { speed, end: opts.end ?? "hold", points },
       ...(opts.remarks ? { remarks: opts.remarks } : {}),
     };
@@ -423,7 +430,7 @@ class Planner {
 
   follower(callsign: string, type: string, side: string, leader: DraftActor, delay: number): DraftActor {
     const actor: DraftActor = {
-      id: this.id(callsign), callsign, type, side, appear: 0,
+      id: this.id(callsign), callsign, type, ...this.fireIcon(type), side, appear: 0,
       path: { speed: leader.path.speed, end: leader.path.end, points: [] },
       follow: { actor: leader.id, delay: round(delay) },
     };
@@ -431,8 +438,9 @@ class Planner {
     return actor;
   }
 
-  marker(callsign: string, type: string, side: string, at: LatLon, time: number, until?: number): DraftMarker {
-    const m: DraftMarker = { id: this.id(callsign), callsign, type, side, lat: at.lat, lon: at.lon, at: round(time), ...(until !== undefined ? { until: round(until) } : {}) };
+  /** A marker; `iconId` is an icon from the TAK Training iconset, sent along with `type`. */
+  marker(callsign: string, type: string, side: string, at: LatLon, time: number, until?: number, iconId?: string): DraftMarker {
+    const m: DraftMarker = { id: this.id(callsign), callsign, type, ...(iconId ? { icon: icon(iconId) } : {}), side, lat: at.lat, lon: at.lon, at: round(time), ...(until !== undefined ? { until: round(until) } : {}) };
     this.plan.markers.push({ key: `marker:${m.id}`, item: m });
     return m;
   }
@@ -479,6 +487,12 @@ class Planner {
 }
 
 /** Lays the Scenario out. Throws WizardError when a place it needs hasn't been tapped. */
+/** Fire resources' stand-in CoT types, and the iconset icons drawn for them. */
+const FIRE_ICONS: Record<string, string> = {
+  "a-f-G-E-V-U": "engine", "a-f-G-U-C-E": "hand-crew", "a-f-G-E-V-E-D": "dozer", "a-f-A-C-H": "helicopter", "a-f-A-M-F-K": "air-tanker",
+};
+const icon = (id: string) => iconsetPath(ICONS.find((i) => i.id === id)!);
+
 export function plan(a: WizardAnswers): Plan {
   const missing = missingPlaces(a);
   if (missing.length) throw new WizardError(`Still to do: ${missing[0].prompt.toLowerCase()}.`);
@@ -529,7 +543,7 @@ export function plan(a: WizardAnswers): Plan {
         const runTo = destination(end, 45, 250);
         p.actor("SUSPECT-1 ON FOOT", cotType("h", "G", "U"), suspectSide, 3, [point(end), point(runTo)], { appear: stop + 5, snap: "walking" });
       }
-      if (P("command")) p.marker(s.command, friendly("UUSO"), ours, P("command"), 0);
+      if (P("command")) p.marker(s.command, friendly("UUSO"), ours, P("command"), 0, undefined, "icp");
       p.shape("Perimeter", "circle", [end], beat("perimeter"), { radius: 300, fill: "#ff3b30" });
       p.chat(units[0], begin + headStart + 10, `In pursuit of SUSPECT-1, ${onFoot ? "on foot" : "vehicle"} heading ${compass(bearing(start, end))}.`, "begin");
       if (a.air) {
@@ -590,8 +604,9 @@ export function plan(a: WizardAnswers): Plan {
       const staging = P("staging") ?? destination(at, 225, radius * 1.6);
       const command = P("command") ?? destination(at, 200, radius * 2.2);
       const reported = beat("reported"), first = beat("first"), perimeter = beat("perimeter");
-      p.marker(label, "b-m-p-s-m", p.side("Incident", "#f85149"), at, reported);
-      p.marker(s.command, friendly("UUSO"), ours, command, beat("command"));
+      p.marker(label, "b-m-p-s-m", p.side("Incident", "#f85149"), at, reported, undefined, a.service === "fire" ? "fire" : a.service === "ems" ? "ccp" : "hazard");
+      p.marker(s.command, friendly("UUSO"), ours, command, beat("command"), undefined, "icp");
+      p.marker("STAGING", friendly("I"), ours, staging, beat("command"), undefined, "staging");
       p.shape("Staging", "rectangle", [destination(staging, 315, 70), destination(staging, 135, 70)], beat("command"), { color: "#2f81f7", fill: "#2f81f7", side: ours });
       const units: DraftActor[] = [];
       for (let i = 0; i < a.units; i++) {
@@ -632,7 +647,7 @@ export function plan(a: WizardAnswers): Plan {
       const found = P("found") ?? at(width * 0.68, height * 0.63);
       const begin = beat("begin"), sectors = beat("sectors"), foundAt = beat("found"), complete = beat("complete");
       p.shape("Search area", "rectangle", [sw, ne], 0, { color: "#d29922", side: ours });
-      p.marker("SEARCH BASE", friendly("UUSO"), ours, base, 0);
+      p.marker("SEARCH BASE", friendly("UUSO"), ours, base, 0, undefined, "base");
       const [prefix, fn] = s.foot;
       const strip = width / a.units;
       const teams: DraftActor[] = [];
@@ -689,7 +704,7 @@ export function plan(a: WizardAnswers): Plan {
       if (a.air) {
         const land = beat("lz");
         amb.push(point(lz, { arrive: land }));
-        p.marker("LZ", "b-m-p-w", medSide, lz, onscene);
+        p.marker("LZ", "b-m-p-w", medSide, lz, onscene, undefined, "helispot");
         const [prefix, dim, fn] = SERVICES.ems.air;
         const from = hospital;
         const handover = beat("handover");
@@ -737,9 +752,9 @@ export function plan(a: WizardAnswers): Plan {
       });
       const head = destination(ign, downwind, size * 0.95);
       const spotAt = destination(head, downwind + 15, size * 0.15);
-      p.marker("SMOKE", "b-m-p-s-m", fireSide, ign, reported, first + 30);
-      p.marker("SPOT FIRE", "b-m-p-s-m", fireSide, spotAt, spot);
-      p.marker("ICP", friendly("UUSO"), ours, command, beat("command"));
+      p.marker("SMOKE", "b-m-p-s-m", fireSide, ign, reported, first + 30, "fire");
+      p.marker("SPOT FIRE", "b-m-p-s-m", fireSide, spotAt, spot, undefined, "spot-fire");
+      p.marker("ICP", friendly("UUSO"), ours, command, beat("command"), undefined, "icp");
       // Engines go to the flanks; crews and the dozer build line along one flank.
       const engines: DraftActor[] = [];
       for (let i = 0; i < a.units; i++) {

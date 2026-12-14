@@ -243,7 +243,7 @@ describe("the sample Scenario", () => {
 });
 
 describe("public safety symbols", () => {
-  it("are all 2525C symbols TAK Clients draw, each listed once (the fire stand-ins aside)", async () => {
+  it("are all 2525C symbols TAK Clients draw, each listed once", async () => {
     const { PUBLIC_SAFETY } = await import("../src/builder/public-safety.ts");
     const { CATALOGUE, sidcFor, cotType } = await import("../src/builder/symbols.ts");
     const seen = new Set<string>();
@@ -252,7 +252,6 @@ describe("public safety symbols", () => {
       for (const x of g.entries) {
         expect(CATALOGUE.some((s) => s.dimension === x.dimension && s.fn === x.fn), `${g.id} ${x.label}`).toBe(true);
         expect(sidcFor(cotType("f", x.dimension, x.fn))).toMatch(/^SF/);
-        if (g.id === "fire") continue;
         const key = x.dimension + x.fn;
         expect(seen.has(key), `${x.label} listed twice`).toBe(false);
         seen.add(key);
@@ -270,10 +269,10 @@ describe("public safety symbols", () => {
     expect(labels("bomb")).toContain("Bomb squad (EOD)");
     expect(labels("hazmat")).toContain("Decontamination unit");
     expect(labels("sar drone")).toEqual(["Search and rescue drone"]);
-    expect(labels("fire engine")[0]).toBe("Fire engine (utility vehicle)");
-    expect(labels("wildfire tanker")).toContain("Air tanker");
-    expect(labels("helitack")).toEqual(["Helitack / water-drop helicopter"]);
-    expect(NOT_YET.test("fire engine")).toBe(true);
+    // Fire resources come from the iconset now (test/iconset.test.ts).
+    expect(labels("fire engine")).toEqual([]);
+    expect(NOT_YET.test("fbi")).toBe(true);
+    expect(NOT_YET.test("fire engine")).toBe(false);
     expect(NOT_YET.test("police")).toBe(false);
   });
 });
