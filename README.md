@@ -115,7 +115,7 @@ The key stays in that browser only and is sent only to Anthropic; use is billed 
 
 ### Set up
 
-1. **Install** `taktraining-presenter.apk` on the tablet (Android). Allow installing from this source when Android asks. To build it yourself, see [Development](#development).
+1. **Install** `taktraining-presenter.apk` from the [Releases page](https://github.com/jdlee77/taktraining/releases) on the tablet (Android 8.0 or later). Allow installing from this source when Android asks. To build it yourself, see [Development](#development).
 2. **Create a user** for the app on your TAK Server (for example `presenter`) and generate an enrollment QR code for it.
    > **Put that user in the same groups as your Participants, and not in `__ANON__`.** TAK Server creates each Data Sync in the Presenter user's groups, so only Participants in at least one of those groups can find it. If your server limits who can create Data Syncs (`missionCreateGroupsRegex` in CoreConfig), one of the user's groups must match it.
 3. **Enroll**: in the app, tap **Scan enrollment QR**. The app creates a key in the tablet's keystore, sends a signing request to the server, and keeps the signed certificate and the server's CA.
