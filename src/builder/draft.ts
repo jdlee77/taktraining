@@ -42,6 +42,8 @@ export interface DraftPoint extends LatLon {
 
 export interface DraftActor {
   id: string;
+  /** The Views that show this item, by id; left out for every View. */
+  views?: string[];
   callsign: string;
   type: string;
   /** An iconset icon ("UID/group/file.png"), drawn by TAK Clients that have the iconset. */
@@ -61,6 +63,8 @@ export interface DraftActor {
 
 export interface DraftMarker extends LatLon {
   id: string;
+  /** The Views that show this item, by id; left out for every View. */
+  views?: string[];
   callsign: string;
   type: string;
   /** An iconset icon ("UID/group/file.png"), drawn by TAK Clients that have the iconset. */
@@ -73,6 +77,8 @@ export interface DraftMarker extends LatLon {
 
 export interface DraftRoute {
   id: string;
+  /** The Views that show this item, by id; left out for every View. */
+  views?: string[];
   name: string;
   /** Named points are checkpoints. */
   points: (LatLon & { name?: string })[];
@@ -91,6 +97,8 @@ export interface DraftRoute {
 
 export interface DraftShape {
   id: string;
+  /** The Views that show this item, by id; left out for every View. */
+  views?: string[];
   kind: ShapeKind;
   label?: string;
   /** Circle: the centre. Rectangle: two opposite corners. Polygon and line: the points. */
@@ -107,6 +115,8 @@ export interface DraftShape {
 
 export interface DraftAlert {
   id: string;
+  /** The Views that show this item, by id; left out for every View. */
+  views?: string[];
   actor: string;
   kind: AlertKind;
   at: number;
@@ -115,6 +125,8 @@ export interface DraftAlert {
 
 export interface DraftChat {
   id: string;
+  /** The Views that show this item, by id; left out for every View. */
+  views?: string[];
   from: string;
   text: string;
   at: number;
@@ -124,6 +136,12 @@ export interface DraftCue {
   id: string;
   name: string;
   at: number;
+}
+
+/** What one role sees, such as Command or Company. Each View gets its own Data Sync. */
+export interface DraftView {
+  id: string;
+  name: string;
 }
 
 /** The Author's own grouping, such as "Convoy" or "OPFOR". Not sent to TAK Clients. */
@@ -148,6 +166,8 @@ export interface Draft {
   chats: DraftChat[];
   cues: DraftCue[];
   sides: Side[];
+  /** The Views, one Data Sync each; empty for a single Data Sync. */
+  views: DraftView[];
   /**
    * The wizard's answers, if the wizard made this draft, and the Paths and Routes it
    * couldn't snap to roads. Kept in the Scenario's `builder` section.
@@ -172,13 +192,14 @@ export function newDraft(name = "New Scenario"): Draft {
     chats: [],
     cues: [],
     sides: [],
+    views: [],
     updated: Date.now(),
   };
 }
 
 /** A draft saved by an older Builder, with what's been added since. */
 export function upgradeDraft(d: Draft): Draft {
-  return { ...d, routes: d.routes ?? [], shapes: d.shapes ?? [], alerts: d.alerts ?? [], chats: d.chats ?? [] };
+  return { ...d, routes: d.routes ?? [], shapes: d.shapes ?? [], alerts: d.alerts ?? [], chats: d.chats ?? [], views: d.views ?? [] };
 }
 
 export function randomId(): string {
@@ -226,7 +247,15 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
   if (snapped.length) builder.snapped = snapped;
   if (d.wizard) builder.wizard = JSON.parse(JSON.stringify(d.wizard));
 
+  // An item's Views, left out when it shows in all of them (or the draft has none).
+  const viewIds = new Set(d.views.map((v) => v.id));
+  const views = (x: { views?: string[] }) => {
+    const v = (x.views ?? []).filter((id) => viewIds.has(id));
+    return v.length && v.length < viewIds.size ? { views: v } : {};
+  };
+
   // Write the oldest format that holds everything, so older Presenter apps can still play it.
+  const needs6 = d.views.length > 0;
   const needs5 = [...d.actors, ...d.markers].some((x) => x.icon);
   const needs4 = d.routes.length + d.shapes.length + d.alerts.length + d.chats.length > 0;
   const needs3 = d.actors.some((a) => a.follow || a.path.points.some((p) => p.alt !== undefined || p.arrive !== undefined || p.orbit));
@@ -235,7 +264,7 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
   const timeline: { at: number; event: Record<string, unknown> }[] = [
     ...d.markers.map((m) => ({
       at: m.at,
-      event: { marker: { id: m.id, callsign: m.callsign, type: m.type, ...(m.icon ? { icon: m.icon } : {}), position: pos(m), ...remarks(m.remarks), ...until(m.until) } },
+      event: { marker: { id: m.id, callsign: m.callsign, type: m.type, ...(m.icon ? { icon: m.icon } : {}), position: pos(m), ...remarks(m.remarks), ...until(m.until), ...views(m) } },
     })),
     ...d.routes.map((r) => ({
       at: r.at,
@@ -249,6 +278,7 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
           color: r.color,
           ...remarks(r.remarks),
           ...until(r.until),
+          ...views(r),
         },
       },
     })),
@@ -265,14 +295,15 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
           ...(sh.fill && sh.kind !== "line" ? { fill: sh.fill, opacity: round(sh.opacity, 2) } : {}),
           ...remarks(sh.remarks),
           ...until(sh.until),
+          ...views(sh),
         },
       },
     })),
-    ...d.alerts.map((a) => ({ at: a.at, event: { alert: { id: a.id, actor: a.actor, kind: a.kind, ...until(a.until) } } })),
-    ...d.chats.map((c) => ({ at: c.at, event: { chat: { id: c.id, from: c.from, text: c.text } } })),
+    ...d.alerts.map((a) => ({ at: a.at, event: { alert: { id: a.id, actor: a.actor, kind: a.kind, ...until(a.until), ...views(a) } } })),
+    ...d.chats.map((c) => ({ at: c.at, event: { chat: { id: c.id, from: c.from, text: c.text, ...views(c) } } })),
   ];
   return {
-    version: needs5 ? 5 : needs4 ? 4 : needs3 ? 3 : 2,
+    version: needs6 ? 6 : needs5 ? 5 : needs4 ? 4 : needs3 ? 3 : 2,
     name: d.name,
     ...(d.description.trim() ? { description: d.description.trim() } : {}),
     placement: forPreview ? "fixed" : d.placement,
@@ -283,6 +314,7 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
       ...(a.icon ? { icon: a.icon } : {}),
       ...(a.remarks ? { remarks: a.remarks } : {}),
       ...(a.team ? { team: { ...a.team } } : {}),
+      ...views(a),
       ...(a.follow
         ? { follow: { actor: a.follow.actor, delay: round(a.follow.delay, 1) } }
         : {
@@ -301,6 +333,7 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
             },
           }),
     })),
+    ...(needs6 ? { views: d.views.map((v) => ({ id: v.id, name: v.name })) } : {}),
     timeline: timeline.sort((x, y) => x.at - y.at).map((e) => ({ at: at(e.at), ...e.event })),
     cues: [...d.cues].sort((x, y) => x.at - y.at).map((c) => ({ name: c.name, at: at(c.at) })),
     ...(Object.keys(builder).length && !forPreview ? { builder } : {}),
@@ -346,6 +379,7 @@ export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
   const sides = Array.isArray(b.sides)
     ? b.sides.filter((x) => x && typeof x.id === "string" && typeof x.name === "string").map((x) => ({ id: x.id, name: x.name, color: typeof x.color === "string" ? x.color : "#4ea3ff" }))
     : [];
+  const viewsField = (v: string[] | undefined) => (v?.length ? { views: [...v] } : {});
   const sideOf = (id: string) => (sides.some((x) => x.id === members[id]) ? members[id] : undefined);
 
   return {
@@ -361,6 +395,7 @@ export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
       ...(a.icon ? { icon: a.icon } : {}),
       ...(a.remarks ? { remarks: a.remarks } : {}),
       ...(a.team ? { team: { ...a.team } } : {}),
+      ...viewsField(a.views),
       appear: a.follow ? 0 : a.appear,
       ...(sideOf(a.id) ? { side: sideOf(a.id) } : {}),
       ...(a.follow ? { follow: { ...a.follow } } : {}),
@@ -388,6 +423,7 @@ export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
       "marker" in e
         ? [{
             id: e.marker.id,
+            ...viewsField(e.marker.views),
             callsign: e.marker.callsign,
             type: e.marker.type,
             ...(e.marker.icon ? { icon: e.marker.icon } : {}),
@@ -403,6 +439,7 @@ export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
       "route" in e
         ? [{
             id: e.route.id,
+            ...viewsField(e.route.views),
             name: e.route.name,
             points: e.route.points.map((p) => ({ ...place(p), ...(p.name ? { name: p.name } : {}) })),
             method: e.route.method,
@@ -421,6 +458,7 @@ export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
       "shape" in e
         ? [{
             id: e.shape.id,
+            ...viewsField(e.shape.views),
             kind: e.shape.kind,
             ...(e.shape.label ? { label: e.shape.label } : {}),
             points: e.shape.points.map(place),
@@ -436,11 +474,12 @@ export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
         : [],
     ),
     alerts: s.timeline.flatMap((e) =>
-      "alert" in e ? [{ id: e.alert.id, actor: e.alert.actor, kind: e.alert.kind, at: e.at, ...(e.alert.until !== undefined ? { until: e.alert.until } : {}) }] : [],
+      "alert" in e ? [{ id: e.alert.id, ...viewsField(e.alert.views), actor: e.alert.actor, kind: e.alert.kind, at: e.at, ...(e.alert.until !== undefined ? { until: e.alert.until } : {}) }] : [],
     ),
-    chats: s.timeline.flatMap((e) => ("chat" in e ? [{ id: e.chat.id, from: e.chat.from, text: e.chat.text, at: e.at }] : [])),
+    chats: s.timeline.flatMap((e) => ("chat" in e ? [{ id: e.chat.id, ...viewsField(e.chat.views), from: e.chat.from, text: e.chat.text, at: e.at }] : [])),
     cues: s.cues.map((c) => ({ id: randomId(), name: c.name, at: c.at })),
     sides,
+    views: s.views.map((v) => ({ id: v.id, name: v.name })),
     ...(b.wizard && typeof b.wizard === "object" && b.wizard.answers ? { wizard: b.wizard } : {}),
     updated: Date.now(),
   };

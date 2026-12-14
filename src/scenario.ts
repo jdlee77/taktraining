@@ -2,7 +2,7 @@ import { parse } from "yaml";
 import { z } from "zod";
 
 /** The newest Scenario format this code understands. Older formats are still read. */
-export const SCENARIO_FORMAT = 5;
+export const SCENARIO_FORMAT = 6;
 
 /** A position relative to the Anchor, in metres east and north of it. */
 const Relative = z.object({ east: z.number(), north: z.number() }).strict();
@@ -60,6 +60,22 @@ export const TEAM_COLORS = [
 ] as const;
 export const PATH_ENDS = ["hold", "disappear", "stale", "loop", "reverse"] as const;
 
+export const MAX_VIEWS = 8;
+
+/** Format 6: the Views that show an item, by id. Leave out for every View. */
+const ItemViews = z.array(z.string().regex(/^[A-Za-z0-9_-]+$/)).min(1).optional();
+
+/**
+ * Format 6: a View is what one role sees, such as Command, Incident or Tactical. Each
+ * View gets its own Data Sync; each item shows in the Views it names (or all of them).
+ */
+const View = z
+  .object({
+    id: z.string().regex(/^[A-Za-z0-9_-]+$/, "letters, digits, - and _ only"),
+    name: z.string().min(1).max(40),
+  })
+  .strict();
+
 const Path = z
   .object({
     /** Metres per second, until a waypoint sets another speed. */
@@ -82,6 +98,8 @@ const Actor = z
     type: CotType,
     icon: IconsetPath.optional(),
     remarks: z.string().optional(),
+    /** Format 6: the Views that show this Actor. Leave out for every View. */
+    views: ItemViews,
     /** Make the Actor look like a TAK user with this team role and colour. */
     team: z.object({ role: z.enum(TEAM_ROLES), color: z.enum(TEAM_COLORS) }).strict().optional(),
     /** When the Actor first shows up on TAK Clients. */
@@ -123,6 +141,7 @@ const MarkerEvent = z
         remarks: z.string().optional(),
         /** When the marker is removed from TAK Clients again. */
         until: Offset.optional(),
+        views: ItemViews,
       })
       .strict(),
   })
@@ -152,6 +171,7 @@ const RouteEvent = z
         color: Color.default("#ffffff"),
         remarks: z.string().optional(),
         until: Offset.optional(),
+        views: ItemViews,
       })
       .strict(),
   })
@@ -178,6 +198,7 @@ const ShapeEvent = z
         opacity: z.number().min(0).max(1).default(0.25),
         remarks: z.string().optional(),
         until: Offset.optional(),
+        views: ItemViews,
       })
       .strict()
       .superRefine((sh, ctx) => {
@@ -205,6 +226,7 @@ const AlertEvent = z
         kind: z.enum(ALERT_KINDS).default("911"),
         /** When the alert is cancelled. */
         until: Offset.optional(),
+        views: ItemViews,
       })
       .strict(),
   })
@@ -220,6 +242,7 @@ const ChatEvent = z
         /** The Actor who sends it. */
         from: Id,
         text: z.string().min(1),
+        views: ItemViews,
       })
       .strict(),
   })
@@ -239,6 +262,8 @@ const ScenarioFile = z
     actors: z.array(Actor).default([]),
     timeline: z.array(TimelineEvent).default([]),
     cues: z.array(Cue).default([]),
+    /** Format 6: one Data Sync per View. Leave out for a single Data Sync. */
+    views: z.array(View).max(MAX_VIEWS).default([]),
     /** The Scenario Builder's own settings (Sides, design Anchor). Ignored when playing. */
     builder: z.record(z.string(), z.unknown()).optional(),
   })
@@ -304,6 +329,22 @@ const ScenarioFile = z
       }
     });
 
+    // Views: unique, each with its own Data Sync name, and only named ones used.
+    const viewIds = new Set(s.views.map((v) => v.id));
+    if (viewIds.size !== s.views.length) ctx.addIssue({ code: "custom", path: ["views"], message: "two Views have the same id" });
+    const suffixes = s.views.map((v) => viewSuffix(v.name));
+    suffixes.forEach((x, i) => {
+      if (!x) ctx.addIssue({ code: "custom", path: ["views", i, "name"], message: "a View's name needs letters or digits" });
+      else if (suffixes.indexOf(x) !== i) ctx.addIssue({ code: "custom", path: ["views", i, "name"], message: `two Views would share the Data Sync name ending "-${x}"` });
+    });
+    const checkViews = (views: string[] | undefined, path: (string | number)[]) => {
+      for (const v of views ?? []) {
+        if (!viewIds.has(v)) ctx.addIssue({ code: "custom", path, message: s.views.length ? `there's no View "${v}"` : `there are no Views to show it in; add "views" to the Scenario` });
+      }
+    };
+    s.actors.forEach((a, i) => checkViews(a.views, ["actors", i, "views"]));
+    s.timeline.forEach((e, i) => checkViews(viewsOf(e), ["timeline", i, kindOf(e), "views"]));
+
     const cueNames = s.cues.map((c) => c.name.toLowerCase());
     const dupeCues = cueNames.filter((n, i) => cueNames.indexOf(n) !== i);
     if (dupeCues.length) {
@@ -332,20 +373,45 @@ export type RouteMethod = (typeof ROUTE_METHODS)[number];
 export type ShapeKind = (typeof SHAPE_KINDS)[number];
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
-type AnyEvent = { at: number } & ({ marker: { id: string; until?: number } } | { route: { id: string; until?: number } } | { shape: { id: string; until?: number } } | { alert: { id: string; until?: number } } | { chat: { id: string } });
+type Item = { id: string; until?: number; views?: string[] };
+type AnyEvent = { at: number } & ({ marker: Item } | { route: Item } | { shape: Item } | { alert: Item } | { chat: Omit<Item, "until"> });
 
 export function kindOf(e: AnyEvent): EventKind {
   return "marker" in e ? "marker" : "route" in e ? "route" : "shape" in e ? "shape" : "alert" in e ? "alert" : "chat";
 }
 
-function itemOf(e: AnyEvent): { id: string; until?: number } {
+function itemOf(e: AnyEvent): Item {
   return "marker" in e ? e.marker : "route" in e ? e.route : "shape" in e ? e.shape : "alert" in e ? e.alert : e.chat;
 }
 
 export const idOf = (e: AnyEvent): string => itemOf(e).id;
 /** When a Lasting Event's item goes away again (removed, or an alert cancelled). Chat Messages have none. */
 export const untilOf = (e: AnyEvent): number | undefined => itemOf(e).until;
+/** The Views an event's item shows in, or undefined for every View. */
+export const viewsOf = (e: AnyEvent): string[] | undefined => itemOf(e).views;
 export type Cue = Scenario["cues"][number];
+export type ScenarioView = Scenario["views"][number];
+
+/** The end of a View's Data Sync name: its name in CamelCase, e.g. "Battalion chief" → "BattalionChief". */
+export function viewSuffix(name: string): string {
+  return name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^A-Za-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .join("");
+}
+
+/** Ready-made sets of Views; the Builder offers these, and each can be renamed. */
+export const VIEW_PRESETS: { name: string; views: { id: string; name: string }[] }[] = [
+  { name: "Fire and EMS", views: [{ id: "command", name: "Command" }, { id: "incident", name: "Incident" }, { id: "company", name: "Company" }] },
+  { name: "Law enforcement", views: [{ id: "command", name: "Command" }, { id: "supervisor", name: "Supervisor" }, { id: "patrol", name: "Patrol" }] },
+  { name: "Military", views: [{ id: "higher", name: "Higher HQ" }, { id: "company", name: "Company" }, { id: "platoon", name: "Platoon" }] },
+  { name: "ICS", views: [{ id: "eoc", name: "EOC" }, { id: "ic", name: "Incident Command" }, { id: "ops", name: "Operations" }, { id: "division", name: "Division" }] },
+];
 export type Position = z.infer<typeof Position>;
 export type LatLon = z.infer<typeof Absolute>;
 export type TeamRole = (typeof TEAM_ROLES)[number];

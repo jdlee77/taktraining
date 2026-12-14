@@ -144,4 +144,38 @@ describe.skipIf(!playwright)("the Builder on a phone", () => {
     expect(kml).toContain("<kml xmlns=\"http://www.opengis.net/kml/2.2\"");
     await context.close();
   }, 60_000);
+
+  it("sets up Views and what each item shows in", async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (e: Error) => errors.push(e.message));
+    page.on("dialog", (d: { accept(): Promise<void> }) => void d.accept());
+    await page.route("**/*", (route: Playwright) => (route.request().url().startsWith(url.replace("builder.html", "")) ? route.continue() : route.abort()));
+    await page.goto(url);
+    await page.click("#start-sample");
+    await page.click('aside .tabs [data-tab="scenario"]');
+    await page.selectOption("#view-preset", "Fire and EMS");
+    expect(await page.locator("#views li").count()).toBe(3);
+    expect(await page.textContent("#views-note")).toContain("-Command");
+
+    // Keep the first Actor out of the Command View.
+    await page.click('aside .tabs [data-tab="items"]');
+    const actors = await page.locator("#items li:not(.item-group)").count();
+    await page.locator("#items li:not(.item-group)").first().click();
+    await page.uncheck('#editor [data-key="view-command"]');
+    await page.click('aside .tabs [data-tab="items"]');
+    await page.selectOption("#side-filter", "view:command");
+    expect(await page.locator("#items li:not(.item-group)").count()).toBe(actors - 1);
+
+    // The exported Scenario carries the Views.
+    const [download] = await Promise.all([page.waitForEvent("download"), page.click("#export")]);
+    const { readScenarioZip } = await import("../src/zip.ts");
+    const zip = readScenarioZip(download.suggestedFilename(), readFileSync(await download.path()));
+    expect(zip.scenario.version).toBe(6);
+    expect(zip.scenario.views.map((v: { id: string }) => v.id)).toEqual(["command", "incident", "company"]);
+    expect(zip.scenario.actors[0].views).toEqual(["incident", "company"]);
+    expect(errors).toEqual([]);
+    await context.close();
+  }, 60_000);
 });

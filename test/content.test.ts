@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { argb, buildAlert, buildChat, buildRoute, buildShape } from "../src/cot.ts";
 import { Run } from "../src/run.ts";
-import { parseScenario } from "../src/scenario.ts";
+import { parseScenario, SCENARIO_FORMAT } from "../src/scenario.ts";
 import { snapshotAt } from "../src/snapshot.ts";
 
 const yaml = `
@@ -47,7 +47,7 @@ describe("format 4 content", () => {
     expect(bad(`  - at: 0\n    alert: { id: a, actor: ghost }`)).toThrow(/no Actor "ghost"/);
     expect(bad(`  - at: 9\n    alert: { id: a, actor: lead, until: 5 }`)).toThrow(/cancelled after it starts/);
     expect(bad(`  - at: 0\n    chat: { id: c, from: lead, text: "" }`)).toThrow();
-    expect(() => parseScenario(yaml.replace("version: 4", "version: 6"))).toThrow(/newer Scenario Builder/);
+    expect(() => parseScenario(yaml.replace("version: 4", `version: ${SCENARIO_FORMAT + 1}`))).toThrow(/newer Scenario Builder/);
   });
 
   it("builds the CoT ATAK expects", () => {

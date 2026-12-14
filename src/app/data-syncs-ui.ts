@@ -12,8 +12,8 @@ export interface DataSyncsContext {
   bridge: NativeBridge;
   enrollment: Enrollment;
   tokens: DataSyncTokens;
-  /** The Data Sync a live Run is publishing into, which can't be deleted. */
-  liveDataSync: () => string | undefined;
+  /** The Data Syncs a live Run is publishing into, which can't be deleted. */
+  liveDataSyncs: () => string[];
   log: (message: string, error?: boolean) => void;
   /** Called after a Data Sync is deleted, so the console can update. */
   changed: () => void;
@@ -128,19 +128,19 @@ export function openDataSyncs(ctx: DataSyncsContext): void {
   function render(showCount = false) {
     const q = filter.value.trim().toLowerCase();
     const shown = all.filter((d) => (!q || d.name.toLowerCase().includes(q)) && (!mine.checked || madeHere(d)));
-    const live = ctx.liveDataSync();
+    const live = new Set(ctx.liveDataSyncs());
     list.replaceChildren(
       ...shown.map((d) => {
         const archiveButton = el("button", { type: "button", className: "secondary", disabled: working }, "Archive");
-        const deleteButton = el("button", { type: "button", className: "secondary danger", disabled: working || d.name === live }, "Delete");
-        if (d.name === live) deleteButton.title = "A Run is live in this Data Sync: Reset it first";
+        const deleteButton = el("button", { type: "button", className: "secondary danger", disabled: working || live.has(d.name) }, "Delete");
+        if (live.has(d.name)) deleteButton.title = "A Run is live in this Data Sync: Reset it first";
         archiveButton.onclick = () => archive(d);
         deleteButton.onclick = () => remove(d);
         const facts = [
           madeHere(d) ? "Made by this tablet" : `Made by ${d.creatorUid || "unknown"}`,
           `${d.items} item${d.items === 1 ? "" : "s"}`,
           ...(d.created ? [new Date(d.created).toLocaleDateString()] : []),
-          ...(d.name === live ? ["Run live"] : []),
+          ...(live.has(d.name) ? ["Run live"] : []),
         ];
         return el("li", { className: madeHere(d) ? "mine" : "" },
           el("div", { className: "data-sync-info" },

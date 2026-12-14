@@ -62,6 +62,16 @@
           <button id="add-side" class="secondary">Add Side</button>
         </section>
         <section>
+          <h2>Views</h2>
+          <p class="muted">What each role sees, such as Command or Company. Each View gets its own Data Sync, and each Participant subscribes to the one for their role. Every item shows in every View until you untick it under "Shows in".</p>
+          <ul id="views" class="plain"></ul>
+          <p id="views-note" class="muted"></p>
+          <div class="row">
+            <button id="add-view" class="secondary">Add View</button>
+            <label class="field">Start from<select id="view-preset" aria-label="Start from a set of Views"></select></label>
+          </div>
+        </section>
+        <section>
           <h2>Cues</h2>
           <p class="muted">Points the Presenter can jump forward to.</p>
           <ul id="cues" class="plain"></ul>

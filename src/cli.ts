@@ -2,7 +2,7 @@
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { clearDataSync, deleteDataSync } from "./clear.ts";
-import { DataSync, dataSyncNameFor, dataSyncNameProblem } from "./datasync.ts";
+import { DataSync, dataSyncNameFor, dataSyncNameProblem, scenarioDataSyncs } from "./datasync.ts";
 import { loadScenario } from "./node/load.ts";
 import { NodeTakApi } from "./node/tak-api.ts";
 import { FileTokens } from "./node/tokens.ts";
@@ -23,6 +23,10 @@ from the Data Sync, such as leftovers from a Run that was never reset.
 "delete" clears the Data Sync and then deletes it from the TAK Server; only the
 machine that created it can. Both use the same --data-sync-name, --api, --uid
 and --tokens as "run --data-sync".
+
+A Scenario with Views uses one Data Sync per View, named <data-sync-name>-<View>,
+such as TAKTrainingWildfire-Command. Each Participant subscribes to the one for
+their role. run, clear and delete handle all of them.
 
 Options:
   --server <url>        tcp://host:8087 or ssl://host:8089
@@ -94,24 +98,30 @@ async function main(argv: string[]): Promise<number> {
     console.error(`--data-sync-name "${dataSyncName}": ${nameProblem}`);
     return 2;
   }
+  const makeDataSyncs = (api: NodeTakApi) =>
+    scenarioDataSyncs(scenario, dataSyncName, (name) => new DataSync(name, api, values.uid, new FileTokens(values.tokens)));
 
   if (command === "clear" || command === "delete") {
     const tls = { certP12: values.cert, passphrase: values.passphrase, caPem: values.ca, insecure: values.insecure };
     const server = new TakServerConnection({ url: values.server, ...tls });
     await server.connect();
     const apiUrl = values.api ?? `https://${new URL(values.server).hostname}:8443`;
-    const ds = new DataSync(dataSyncName, new NodeTakApi(apiUrl, tls), values.uid, new FileTokens(values.tokens));
+    let failures = 0;
     try {
-      if (command === "delete") {
-        const { cleared, deleted } = await deleteDataSync(ds, server.send);
-        const items = `${cleared.length} item${cleared.length === 1 ? "" : "s"}`;
-        console.log(deleted ? `Deleted the Data Sync "${ds.name}" and removed ${items} from TAK Clients.` : `The Data Sync "${ds.name}" doesn't exist.`);
-        return 0;
+      // A Scenario with Views has one Data Sync per View: clear or delete each.
+      for (const { ds } of makeDataSyncs(new NodeTakApi(apiUrl, tls))) {
+        if (command === "delete") {
+          const { cleared, deleted } = await deleteDataSync(ds, server.send);
+          const items = `${cleared.length} item${cleared.length === 1 ? "" : "s"}`;
+          console.log(deleted ? `Deleted the Data Sync "${ds.name}" and removed ${items} from TAK Clients.` : `The Data Sync "${ds.name}" doesn't exist.`);
+          continue;
+        }
+        const { cleared, failed } = await clearDataSync(ds, server.send);
+        console.log(`Cleared ${cleared.length} item${cleared.length === 1 ? "" : "s"} from TAK Clients and the Data Sync "${ds.name}".`);
+        for (const f of failed) console.error(`Couldn't remove ${f.item.callsign ?? f.item.uid}: ${f.reason}`);
+        failures += failed.length;
       }
-      const { cleared, failed } = await clearDataSync(ds, server.send);
-      console.log(`Cleared ${cleared.length} item${cleared.length === 1 ? "" : "s"} from TAK Clients and the Data Sync "${ds.name}".`);
-      for (const f of failed) console.error(`Couldn't remove ${f.item.callsign ?? f.item.uid}: ${f.reason}`);
-      return failed.length ? 1 : 0;
+      return failures ? 1 : 0;
     } finally {
       await server.close();
     }
@@ -128,20 +138,26 @@ async function main(argv: string[]): Promise<number> {
   await server.connect();
   console.log(`Connected to ${values.server}`);
 
-  let dataSync: DataSync | undefined;
+  let dataSyncs: ReturnType<typeof makeDataSyncs> | undefined;
   if (values["data-sync"]) {
     const apiUrl = values.api ?? `https://${new URL(values.server).hostname}:8443`;
-    dataSync = new DataSync(dataSyncName, new NodeTakApi(apiUrl, tls), values.uid, new FileTokens(values.tokens));
+    dataSyncs = makeDataSyncs(new NodeTakApi(apiUrl, tls));
   }
 
   const player = new RunPlayer(scenario, server.send, {
     anchor,
-    dataSync,
+    dataSyncs,
     onError: (e) => console.error(`Data Sync problem: ${e.message}`),
   });
   const run = player.run;
   await player.start();
-  if (dataSync) console.log(`Publishing into Data Sync "${dataSync.name}". Participants must subscribe to it.`);
+  if (dataSyncs) {
+    for (const { view, ds } of dataSyncs) {
+      const found = player.dataSyncsFound.get(ds.name);
+      if (found === "reclaimed") console.log(`Recovered the Data Sync "${ds.name}": this machine created it earlier.`);
+      console.log(view ? `${view.name} view: Data Sync "${ds.name}". Participants in this role subscribe to it.` : `Publishing into Data Sync "${ds.name}". Participants must subscribe to it.`);
+    }
+  }
   console.log(`Run ${run.id} of "${scenario.name}" started. Type "reset" or press Ctrl+C to reset.`);
 
   return new Promise((resolve) => {

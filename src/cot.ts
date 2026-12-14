@@ -7,6 +7,18 @@ import type { LatLon } from "./scenario.ts";
 /** CoT uses this for "unknown" height and error values. */
 const UNKNOWN = "9999999.0";
 
+/** The Data Sync (or Data Syncs, one per View) a message is addressed to. */
+export type DataSyncs = string | readonly string[];
+
+/**
+ * Addresses a message to Data Syncs, so only their subscribers get it. TAK Server sends
+ * it to the subscribers of every Data Sync named, once each, and adds the item to each.
+ */
+export function martiDest(dataSync: DataSyncs | undefined): string {
+  const names = dataSync === undefined ? [] : typeof dataSync === "string" ? [dataSync] : dataSync;
+  return names.length ? `<marti>${names.map((n) => `<dest mission="${escape(n)}"/>`).join("")}</marti>` : "";
+}
+
 export interface CotEvent {
   uid: string;
   type: string;
@@ -22,7 +34,7 @@ export interface CotEvent {
   track?: { course: number; speed: number };
   remarks?: string;
   /** Route this only to subscribers of the Data Sync with this name. */
-  dataSync?: string;
+  dataSync?: DataSyncs;
   /** Extra raw XML for the detail element (already escaped). */
   detailXml?: string;
 }
@@ -35,7 +47,7 @@ export function buildEvent(e: CotEvent): string {
     e.track ? `<track course="${e.track.course.toFixed(1)}" speed="${e.track.speed.toFixed(2)}"/>` : "",
     e.remarks !== undefined ? `<remarks>${escape(e.remarks)}</remarks>` : "",
     e.detailXml ?? "",
-    e.dataSync !== undefined ? `<marti><dest mission="${escape(e.dataSync)}"/></marti>` : "",
+    martiDest(e.dataSync),
   ].join("");
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
@@ -48,7 +60,7 @@ export function buildEvent(e: CotEvent): string {
 }
 
 /** A message telling TAK Clients to remove the item with `targetUid` from their maps. */
-export function buildDelete(targetUid: string, targetType: string, time: Date, dataSync?: string): string {
+export function buildDelete(targetUid: string, targetType: string, time: Date, dataSync?: DataSyncs): string {
   return buildEvent({
     uid: `${targetUid}.delete.${globalThis.crypto.randomUUID().slice(0, 8)}`,
     type: "t-x-d-d",
@@ -118,7 +130,7 @@ export interface RouteCot {
   remarks?: string;
   time: Date;
   staleAfter: number;
-  dataSync?: string;
+  dataSync?: DataSyncs;
 }
 
 /** An ATAK Route (b-m-r): shows in Participants' route lists, ready to navigate. */
@@ -162,7 +174,7 @@ export interface ShapeCot {
   remarks?: string;
   time: Date;
   staleAfter: number;
-  dataSync?: string;
+  dataSync?: DataSyncs;
 }
 
 export const SHAPE_TYPES = { circle: "u-d-c-c", rectangle: "u-d-r", polygon: "u-d-f", line: "u-d-f" } as const;
@@ -213,7 +225,7 @@ export interface AlertCot {
   position: LatLon;
   time: Date;
   staleAfter: number;
-  dataSync?: string;
+  dataSync?: DataSyncs;
 }
 
 /** An emergency alert from an Actor, as ATAK's emergency button sends it. */
@@ -243,7 +255,7 @@ export interface ChatCot {
   text: string;
   position: LatLon;
   time: Date;
-  dataSync?: string;
+  dataSync?: DataSyncs;
 }
 
 const ALL_CHAT = "All Chat Rooms";

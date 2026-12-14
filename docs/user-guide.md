@@ -29,15 +29,16 @@ The last part of the guide, [Writing scenario.yaml by hand](#appendix-writing-sc
 13. [Routes](#13-routes)
 14. [Shapes](#14-shapes)
 15. [Alerts and Chat Messages](#15-alerts-and-chat-messages)
-16. [The timeline, preview and Cues](#16-the-timeline-preview-and-cues)
-17. [Measure and Snap](#17-measure-and-snap)
-18. [Importing KML, KMZ and GPX](#18-importing-kml-kmz-and-gpx)
-19. [Settings](#19-settings)
-20. [Issues](#20-issues)
-21. [Saving, exporting and sharing](#21-saving-exporting-and-sharing)
-22. [Building on the tablet](#22-building-on-the-tablet)
-23. [Tips for good training Scenarios](#23-tips-for-good-training-scenarios)
-24. [Keyboard and touch reference](#24-keyboard-and-touch-reference)
+16. [Views: what each role sees](#16-views-what-each-role-sees)
+17. [The timeline, preview and Cues](#17-the-timeline-preview-and-cues)
+18. [Measure and Snap](#18-measure-and-snap)
+19. [Importing KML, KMZ and GPX](#19-importing-kml-kmz-and-gpx)
+20. [Settings](#20-settings)
+21. [Issues](#21-issues)
+22. [Saving, exporting and sharing](#22-saving-exporting-and-sharing)
+23. [Building on the tablet](#23-building-on-the-tablet)
+24. [Tips for good training Scenarios](#24-tips-for-good-training-scenarios)
+25. [Keyboard and touch reference](#25-keyboard-and-touch-reference)
 - [Appendix: Writing scenario.yaml by hand](#appendix-writing-scenarioyaml-by-hand)
 
 ---
@@ -72,7 +73,7 @@ You can open the Builder in any of three ways:
 
 - **Hosted page.** Open the address where the Builder is hosted, for example your Netlify or GitHub Pages site. This is the easiest way.
 - **From the zip.** Unzip the Builder zip and open `builder.html` in Chrome, Edge, Safari or Firefox. When it's opened as a file, the Builder uses CARTO's street map, because OpenStreetMap refuses pages opened from a file.
-- **On the tablet.** In the Presenter app, tap **Build**. See [Building on the tablet](#22-building-on-the-tablet).
+- **On the tablet.** In the Presenter app, tap **Build**. See [Building on the tablet](#23-building-on-the-tablet).
 
 The Builder needs the internet only for:
 
@@ -101,7 +102,7 @@ The first time you open the Builder, and whenever the draft is empty, a card ove
 - ↶ ↷: Undo and Redo.
 - **Issues**, with a count of problems.
 - ⚙ **Settings**.
-- **Export KML**: a drawing of the Scenario for Google Earth or ATAK (see [section 21](#21-saving-exporting-and-sharing)).
+- **Export KML**: a drawing of the Scenario for Google Earth or ATAK (see [section 22](#22-saving-exporting-and-sharing)).
 - **Export zip**.
 
 **Side panel (left).** It has three tabs:
@@ -409,7 +410,7 @@ Things to know:
 - Each waypoint keeps its speed, wait, arrival time and name. The bends added between them are plain waypoints.
 - It needs the internet while you build. The result is ordinary waypoints, so playing the Scenario never needs the internet.
 - **Undo** puts the Path back as it was. You can still drag any point afterwards.
-- It uses the public OpenStreetMap routing services, which allow light use only. For regular use, set your own service under ⚙ (see [Settings](#19-settings)).
+- It uses the public OpenStreetMap routing services, which allow light use only. For regular use, set your own service under ⚙ (see [Settings](#20-settings)).
 - It suits **Fixed** Scenarios. In a Relocatable one, the roads won't be there when the Presenter moves the Anchor, and Issues warns about it.
 
 In the example, SUSPECT-1's rough eight-point drawing became 44 waypoints along real streets.
@@ -605,7 +606,61 @@ In the example:
 
 ---
 
-## 16. The timeline, preview and Cues
+## 16. Views: what each role sees
+
+In a real incident, people at different levels watch different things. A chief at headquarters follows the big picture; the battalion chief on scene tracks every company; a company officer cares about their own crew and the hazards near them. **Views** let one Scenario give each of those roles its own, less cluttered picture.
+
+- Each View gets its **own Data Sync**. A Participant subscribes to the one for their role.
+- Each item (Actor, marker, Route, Shape, alert, Chat Message) shows in **every View** until you say otherwise.
+- Views don't hide anything from anyone who wants it. A Participant can subscribe to more than one View's Data Sync, and sees each item once.
+
+### Set up Views
+
+1. Open **Scenario → Views**.
+2. Choose a set under **Start from**, or tap **Add View** for each role. There are four sets:
+
+   | Set | Views |
+   |---|---|
+   | Fire and EMS | Command, Incident, Company |
+   | Law enforcement | Command, Supervisor, Patrol |
+   | Military | Higher HQ, Company, Platoon |
+   | ICS | EOC, Incident Command, Operations, Division |
+
+3. Rename any View to suit your organization, such as "Battalion chief". A Scenario can have up to 8.
+
+Below the list, the Builder shows the Data Sync each View will use, such as `TAKTrainingStructureFire-Command`. The Presenter can change the first part, but the View's name always ends it.
+
+Deleting a View keeps its items: they just stop being sent to that Data Sync.
+
+### Choose what an item shows in
+
+Select an item. Under **Shows in**, untick the Views that don't need it.
+
+For example, in a structure fire:
+
+| Item | Command | Incident | Company |
+|---|---|---|---|
+| Battalion chief's vehicle | ✓ | ✓ | ✓ |
+| Engine 1 | | ✓ | ✓ |
+| Hydrant marker | | | ✓ |
+| "Working fire" Chat Message | ✓ | ✓ | |
+| Engine 1's 911 alert | | ✓ | |
+
+An item has to show in at least one View. If no one needs it, delete it.
+
+### Check what each View shows
+
+In **Items**, set **Show** to a View, such as "Company View". The Items list and the timeline then show only what that role will see, and the map dims everything else. Set it back to **Everything** to see the whole Scenario.
+
+### In the Presenter app
+
+When a Scenario has Views, the Presenter app lists each View with its Data Sync name, so the Presenter can tell each Participant which one to subscribe to. **Start**, **Create**, **Clear** and **Delete** work on all of them at once. The command line does the same with `--data-sync`.
+
+> **Tip:** Give out the Data Sync names before the Run starts: tap **Create** in the Presenter app, and Participants can subscribe while you set up.
+
+---
+
+## 17. The timeline, preview and Cues
 
 The timeline is where you check and adjust timing.
 
@@ -649,7 +704,7 @@ When the Presenter jumps, everything that would have happened in between is appl
 
 ---
 
-## 17. Measure and Snap
+## 18. Measure and Snap
 
 **Measure** (map toolbar) shows the distance and true bearing between points you tap, and the total.
 
@@ -671,7 +726,7 @@ Turn it off when you want to place points freely near other things.
 
 ---
 
-## 18. Importing KML, KMZ and GPX
+## 19. Importing KML, KMZ and GPX
 
 **Import KML/GPX** (under **Items**) brings in existing planning work: lines, areas and points from Google Earth, from ATAK exports (KML or KMZ), or from a GPS (GPX).
 
@@ -693,7 +748,7 @@ Imported items appear at the playhead, so move the playhead first if they should
 
 ---
 
-## 19. Settings
+## 20. Settings
 
 ⚙ opens Settings.
 
@@ -720,7 +775,7 @@ Settings are kept in this browser, separately from drafts.
 
 ---
 
-## 20. Issues
+## 21. Issues
 
 **Issues** in the header counts problems as you work.
 
@@ -739,7 +794,7 @@ Tap an issue to select what it's about. "No issues. Ready to export." means you'
 
 ---
 
-## 21. Saving, exporting and sharing
+## 22. Saving, exporting and sharing
 
 - **Drafts** save automatically in this browser. Use **Drafts** to switch between Scenarios, start a **New Scenario**, or delete old ones. Drafts don't move between browsers or devices, and clearing the browser's site data deletes them.
 - **Export zip** downloads `<name>.zip` containing `scenario.yaml`. This is the file to keep, back up, email or put in a shared drive.
@@ -771,7 +826,7 @@ To play the Scenario, open the Presenter app on the tablet and tap **Import Scen
 
 ---
 
-## 22. Building on the tablet
+## 23. Building on the tablet
 
 In the Presenter app, **Build** opens the same Builder full-screen. It has three extra buttons:
 
@@ -790,7 +845,7 @@ While a Run is live, the back button and **Back to the Builder** are blocked, be
 
 ---
 
-## 23. Tips for good training Scenarios
+## 24. Tips for good training Scenarios
 
 - **Write the story first.** List the five or six moments Participants should notice, with rough times. Build towards those moments, and give each one a Cue.
 - **Keep it short.** Five to ten minutes is plenty for most demonstrations. Use Cues rather than long quiet stretches.
@@ -805,7 +860,7 @@ While a Run is live, the back button and **Back to the Builder** are blocked, be
 
 ---
 
-## 24. Keyboard and touch reference
+## 25. Keyboard and touch reference
 
 | Action | Keyboard / mouse | Touch |
 |---|---|---|
@@ -825,7 +880,7 @@ The Builder writes the same file you can write in a text editor. A Scenario is a
 ### Top level
 
 ```yaml
-version: 5                    # file format; 5 is current
+version: 6                    # file format; 6 is current
 name: Downtown pursuit
 description: >
   What happens and what Participants should notice.
@@ -833,10 +888,11 @@ placement: fixed              # or relocatable
 actors: [...]                 # things that move
 timeline: [...]               # things that happen at set times
 cues: [...]                   # moments the Presenter can jump to
+views: [...]                  # optional (format 6): what each role sees, one Data Sync each
 builder: {...}                # Builder-only settings (Sides, design Anchor); ignored when playing
 ```
 
-- **`version`**: use `4` if you use Routes, Shapes, alerts or Chat Messages. Older versions are still read. A file from a newer Builder tells the Presenter the app needs updating.
+- **`version`**: use `6` if you use Views, `5` for iconset icons, `4` for Routes, Shapes, alerts or Chat Messages. Older versions are still read. A file from a newer Builder tells the Presenter the app needs updating.
 - **`placement`**:
   - `fixed`: positions are `{ lat, lon }`.
   - `relocatable`: positions are `{ east, north }`, in metres from the Anchor the Presenter sets.
@@ -952,6 +1008,31 @@ timeline:
 ```
 
 Every `until` must come after its `at`. Ids must be unique within their kind. `actor`, `from` and `follow.actor` must name an Actor `id`.
+
+### Views
+
+```yaml
+views:
+  - { id: command, name: Command }
+  - { id: incident, name: Battalion chief }
+  - { id: company, name: Company }
+```
+
+- Each View is published to its own Data Sync, named after the Run's Data Sync name plus the View's name in CamelCase: `TAKTrainingStructureFire-BattalionChief`.
+- Add `views: [incident, company]` to an Actor or to any timeline event (marker, route, shape, alert, chat) to show it only in those Views. Leave it out to show the item in every View.
+- `id` is letters, digits, `-` and `_`. Two Views can't share a name once spaces and punctuation are taken out.
+
+```yaml
+actors:
+  - id: engine-1
+    callsign: E1
+    type: a-f-G-U-C
+    views: [incident, company]
+    path: { ... }
+timeline:
+  - at: "+00:30"
+    marker: { id: hydrant, callsign: HYD, position: { lat: 27.951, lon: -82.461 }, views: [company] }
+```
 
 ### Cues
 

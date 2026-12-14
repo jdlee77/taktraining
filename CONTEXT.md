@@ -125,8 +125,12 @@ The server that relays TAK data between TAK Clients. Normally an existing server
 _Avoid_: Backend, hub
 
 **Data Sync**:
-A named, subscribable collection of content on a TAK Server. Each Scenario has one, visible to the Presenter's groups and read-only for Participants; its Runs publish into it, so only Participants subscribed to it see the Run. Its name defaults to the Scenario's name in CamelCase and can be changed until it is created. Deleting it clears it first, then removes it from the TAK Server.
+A named, subscribable collection of content on a TAK Server. Each Scenario has one (or one per View), visible to the Presenter's groups and read-only for Participants; its Runs publish into it, so only Participants subscribed to it see the Run. Its name defaults to the Scenario's name in CamelCase and can be changed until it is created. Deleting it clears it first, then removes it from the TAK Server.
 _Avoid_: Mission (the TAK Server API's name; ambiguous with military missions), feed, channel
+
+**View**:
+What one role in a Scenario sees, such as Command, Incident or Company. Each View has its own Data Sync; each item shows in every View unless the Author picks some. Views declutter rather than restrict: a Participant can subscribe to any of them.
+_Avoid_: Layer, filter, role (a Participant's role is theirs; the View is what it sees), Team (taken by Team Role)
 
 **Embedded Server**:
 A minimal TAK Server built into the platform, for when no TAK Server is available.

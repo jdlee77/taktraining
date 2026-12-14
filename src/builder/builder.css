@@ -410,3 +410,10 @@ body.phone.short #phone-nav button { flex-direction: row; gap: 6px; font-size: .
 body.phone.short .timeline-bar { padding: 4px 8px; }
 body.phone.short[data-ptab="timeline"] footer#timeline { height: 70%; }
 body.phone.short:not([data-sheet="closed"]):not([data-ptab="timeline"]) .map-tools { left: calc(min(400px, 58%) + 8px); }
+
+/* Views: "Shows in" ticks in an item's editor. */
+fieldset.views-field { border: 0; padding: 0; margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+fieldset.views-field legend { padding: 0; margin-bottom: 4px; }
+label.check { display: inline-flex; align-items: center; gap: 6px; font-size: .9rem; }
+label.check input { width: 18px; height: 18px; margin: 0; }
+#view-preset { min-width: 0; }

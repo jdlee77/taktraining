@@ -2,7 +2,7 @@
  * Data Syncs on a TAK Server (called "missions" in the TAK Server API).
  * Each Scenario has one; Runs publish into it, so only its subscribers see them.
  */
-import type { Scenario } from "./scenario.ts";
+import { viewSuffix, type Scenario, type ScenarioView } from "./scenario.ts";
 
 export interface TakApiResponse {
   status: number;
@@ -72,6 +72,27 @@ export class TakApiError extends Error {
 export function dataSyncNameFor(scenario: Scenario): string {
   const words = scenario.name.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
   return "TAKTraining" + words.map((w) => w[0].toUpperCase() + w.slice(1)).join("");
+}
+
+/** A Data Sync a Run publishes into, and the View it's for (Format 6), if the Scenario has Views. */
+export interface ScenarioDataSync {
+  view?: ScenarioView;
+  ds: DataSync;
+}
+
+/** The Data Sync name for one View: the Scenario's Data Sync name, a dash, and the View's name in CamelCase. */
+export function viewDataSyncName(base: string, view: { name: string }): string {
+  return `${base}-${viewSuffix(view.name)}`;
+}
+
+/** Every Data Sync name a Scenario uses under `base`: `base` itself, or one per View. */
+export function dataSyncNamesFor(scenario: Pick<Scenario, "views">, base: string): { view?: ScenarioView; name: string }[] {
+  return scenario.views.length ? scenario.views.map((view) => ({ view, name: viewDataSyncName(base, view) })) : [{ name: base }];
+}
+
+/** The Data Syncs a Run of `scenario` publishes into, made with `make`. */
+export function scenarioDataSyncs(scenario: Pick<Scenario, "views">, base: string, make: (name: string) => DataSync): ScenarioDataSync[] {
+  return dataSyncNamesFor(scenario, base).map(({ view, name }) => ({ ...(view ? { view } : {}), ds: make(name) }));
 }
 
 /**

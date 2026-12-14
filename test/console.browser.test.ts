@@ -96,4 +96,49 @@ describe.skipIf(!playwright)("the console's Data Syncs", () => {
     expect(errors).toEqual([]);
     await page.close();
   }, 60_000);
+
+  it("runs a Scenario with Views in one Data Sync per View", async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const errors: string[] = [];
+    page.on("pageerror", (e: Error) => errors.push(e.message));
+    page.on("dialog", (d: Playwright) => void d.accept());
+    const yaml = [
+      "version: 6",
+      "name: Structure fire",
+      "placement: fixed",
+      "views: [{ id: command, name: Command }, { id: incident, name: Battalion chief }, { id: company, name: Company }]",
+      "actors:",
+      "  - { id: e1, callsign: E1, type: a-f-G-U-C, views: [incident, company], path: { speed: 10, points: [{ lat: 27.95, lon: -82.46 }, { lat: 27.951, lon: -82.46 }] } }",
+      "  - { id: bc, callsign: BC1, type: a-f-G-U-C, path: { speed: 1, points: [{ lat: 27.95, lon: -82.461 }] } }",
+      "timeline:",
+      "  - { at: 0, marker: { id: hyd, callsign: HYD, position: { lat: 27.951, lon: -82.461 }, views: [company] } }",
+    ].join("\n");
+    await page.addInitScript((text: string) => {
+      if (localStorage.getItem("taktraining.imported")) return;
+      localStorage.setItem("taktraining.imported", JSON.stringify({ "structure-fire": text }));
+      localStorage.setItem("taktraining.selected", "structure-fire");
+    }, yaml);
+    await page.route("**/*", (r: Playwright) => (r.request().url().startsWith(url) ? r.continue() : r.abort()));
+    await page.goto(url);
+    await page.click("#enroll");
+    const base = "TAKTrainingStructureFire";
+    const all = [`${base}-Command`, `${base}-BattalionChief`, `${base}-Company`];
+    expect(await page.$$eval("#data-sync .view-list code", (c: Element[]) => c.map((x) => x.textContent))).toEqual(all);
+
+    await page.click("#start");
+    await page.waitForSelector("#reset:not([disabled])");
+    const contents = () =>
+      page.evaluate((names: string[]) => names.map((n) => [...((window as Playwright).__takMock.dataSyncs.get(n) ?? [])].length), all);
+    // Command sees BC1; the Battalion chief also E1; Company also the hydrant.
+    await page.waitForFunction((names: string[]) => names.every((n) => (window as Playwright).__takMock.dataSyncs.has(n)), all);
+    expect(await contents()).toEqual([1, 2, 3]);
+    await page.click("#reset");
+    await page.waitForSelector("#start:not([disabled])");
+    expect(await contents()).toEqual([0, 0, 0]);
+
+    await page.click("#delete-data-sync");
+    await page.waitForFunction((names: string[]) => names.every((n) => !(window as Playwright).__takMock.dataSyncs.has(n)), all);
+    expect(errors).toEqual([]);
+    await page.close();
+  }, 60_000);
 });

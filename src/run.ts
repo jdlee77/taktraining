@@ -1,7 +1,7 @@
 import { buildAlert, buildChat, buildDelete, buildEvent, buildIdentity, buildRoute, buildShape, escape, SHAPE_TYPES } from "./cot.ts";
-import type { DataSync, EnsureResult } from "./datasync.ts";
+import type { DataSync, EnsureResult, ScenarioDataSync } from "./datasync.ts";
 import { actorStateAt, planPath, rectangleCorners, resolve, type PathPlan } from "./geo.ts";
-import { idOf, untilOf, type Actor, type LatLon, type Scenario, type TimelineEvent } from "./scenario.ts";
+import { idOf, untilOf, viewsOf, type Actor, type LatLon, type Scenario, type TimelineEvent } from "./scenario.ts";
 
 /** Sends one CoT message to the TAK Server. */
 export type Send = (cotXml: string) => void;
@@ -20,8 +20,13 @@ export interface RunOptions {
   id?: string;
   /** Publish into this Data Sync, so only its subscribers see the Run. */
   dataSync?: string;
-  /** Called the first time the Run puts an item on TAK Clients. */
-  onCreated?: (uid: string) => void;
+  /**
+   * Format 6: the Data Sync of each View, by View id, for a Scenario with Views. Each item
+   * goes into the Data Syncs of the Views it shows in (every View, if it names none).
+   */
+  viewDataSyncs?: Record<string, string>;
+  /** Called the first time the Run puts an item on TAK Clients, with the Data Syncs it went into. */
+  onCreated?: (uid: string, dataSyncs: string[]) => void;
 }
 
 /**
@@ -43,7 +48,10 @@ export class Run {
   private readonly plans: Map<string, PathPlan>;
   private ended = false;
   private readonly dataSync: string | undefined;
-  private readonly onCreated: ((uid: string) => void) | undefined;
+  private readonly viewDataSyncs: Record<string, string> | undefined;
+  /** Which Data Syncs each item went into, so its delete goes to the same ones. */
+  private readonly sentTo = new Map<string, string[] | undefined>();
+  private readonly onCreated: ((uid: string, dataSyncs: string[]) => void) | undefined;
 
   constructor(
     readonly scenario: Scenario,
@@ -52,6 +60,11 @@ export class Run {
   ) {
     this.id = options.id ?? globalThis.crypto.randomUUID().slice(0, 8);
     this.dataSync = options.dataSync;
+    this.viewDataSyncs = scenario.views.length ? options.viewDataSyncs : undefined;
+    if (scenario.views.length && options.viewDataSyncs) {
+      const missing = scenario.views.filter((v) => !options.viewDataSyncs![v.id]);
+      if (missing.length) throw new Error(`no Data Sync for the View${missing.length === 1 ? "" : "s"} ${missing.map((v) => v.name).join(", ")}`);
+    }
     this.onCreated = options.onCreated;
     if (scenario.placement === "relocatable" && !options.anchor) {
       throw new Error(`"${scenario.name}" is relocatable, so the Run needs an Anchor`);
@@ -63,6 +76,15 @@ export class Run {
 
   uidFor(id: string): string {
     return `taktraining.${this.id}.${id}`;
+  }
+
+  /** The Data Syncs an item with these Views goes into, or undefined to send it to everyone. */
+  dataSyncsFor(views: string[] | undefined): string[] | undefined {
+    if (this.viewDataSyncs) {
+      const ids = views ?? this.scenario.views.map((v) => v.id);
+      return ids.map((id) => this.viewDataSyncs![id]).filter(Boolean);
+    }
+    return this.dataSync !== undefined ? [this.dataSync] : undefined;
   }
 
   /**
@@ -80,8 +102,8 @@ export class Run {
       const end = actor.path.end;
 
       if (state.finished && end === "disappear") {
-        if (this.created.has(uid)) this.send(buildDelete(uid, actor.type, now, this.dataSync));
-        this.created.delete(uid);
+        if (this.created.has(uid)) this.send(buildDelete(uid, actor.type, now, this.sentTo.get(uid)));
+        this.forget(uid);
         this.finishedActors.add(actor.id);
         continue;
       }
@@ -97,13 +119,13 @@ export class Run {
           callsign: actor.callsign,
           track: { course: state.course, speed: paused ? 0 : state.speed },
           remarks: actor.remarks,
-          dataSync: this.dataSync,
+          dataSync: this.dataSyncsFor(actor.views),
           detailXml:
             (actor.team ? `<__group name="${escape(actor.team.color)}" role="${escape(actor.team.role)}"/>` : "") +
             userIcon(actor.icon),
         }),
       );
-      this.remember(uid, actor.type);
+      this.remember(uid, actor.type, this.dataSyncsFor(actor.views));
       // "stale": one last report at the final waypoint, then silence, so TAK Clients grey it out.
       if (state.finished && end === "stale") this.finishedActors.add(actor.id);
     }
@@ -138,7 +160,8 @@ export class Run {
   }
 
   private putUp(event: TimelineEvent, index: number, uid: string, now: Date, elapsed: number): void {
-    const common = { time: now, staleAfter: MARKER_STALE_SECONDS, dataSync: this.dataSync };
+    const to = this.dataSyncsFor(viewsOf(event));
+    const common = { time: now, staleAfter: MARKER_STALE_SECONDS, dataSync: to };
     if ("marker" in event) {
       const { marker } = event;
       this.send(
@@ -153,7 +176,7 @@ export class Run {
           detailXml: userIcon(marker.icon),
         }),
       );
-      this.remember(uid, marker.type);
+      this.remember(uid, marker.type, to);
     } else if ("route" in event) {
       const { route } = event;
       this.send(
@@ -168,7 +191,7 @@ export class Run {
           remarks: route.remarks,
         }),
       );
-      this.remember(uid, "b-m-r");
+      this.remember(uid, "b-m-r", to);
     } else if ("shape" in event) {
       const { shape } = event;
       const pts = shape.points.map((p) => resolve(p, this.anchor));
@@ -186,7 +209,7 @@ export class Run {
           remarks: shape.remarks,
         }),
       );
-      this.remember(uid, SHAPE_TYPES[shape.kind]);
+      this.remember(uid, SHAPE_TYPES[shape.kind], to);
     } else if ("alert" in event) {
       this.sendAlert(event, uid, now, elapsed);
     } else {
@@ -201,7 +224,7 @@ export class Run {
           text: chat.text,
           position,
           time: now,
-          dataSync: this.dataSync,
+          dataSync: to,
         }),
       );
     }
@@ -220,7 +243,7 @@ export class Run {
           position,
           time: now,
           staleAfter: ALERT_STALE_SECONDS,
-          dataSync: this.dataSync,
+          dataSync: this.dataSyncsFor(event.alert.views),
         },
         { cancel },
       ),
@@ -235,8 +258,8 @@ export class Run {
       return;
     }
     const type = this.created.get(uid);
-    if (type !== undefined) this.send(buildDelete(uid, type, now, this.dataSync));
-    this.created.delete(uid);
+    if (type !== undefined) this.send(buildDelete(uid, type, now, this.sentTo.get(uid)));
+    this.forget(uid);
   }
 
   /**
@@ -266,10 +289,21 @@ export class Run {
     );
   }
 
-  private remember(uid: string, type: string): void {
+  private remember(uid: string, type: string, to: string[] | undefined): void {
     if (this.created.has(uid)) return;
     this.created.set(uid, type);
-    this.onCreated?.(uid);
+    this.sentTo.set(uid, to);
+    this.onCreated?.(uid, to ?? []);
+  }
+
+  private forget(uid: string): void {
+    this.created.delete(uid);
+    this.sentTo.delete(uid);
+  }
+
+  /** The Data Syncs each item now on TAK Clients went into. */
+  get dataSyncsOfItems(): Map<string, string[]> {
+    return new Map([...this.created.keys()].map((uid) => [uid, this.sentTo.get(uid) ?? []]));
   }
 
   /** End the Run and remove everything it put onto TAK Clients. Returns the uids removed. */
@@ -278,25 +312,31 @@ export class Run {
       this.sendAlert(this.scenario.timeline[index] as Extract<TimelineEvent, { alert: unknown }>, uid, now, 0, true);
     }
     const removed = [...this.created.keys()];
-    for (const [uid, type] of this.created) this.send(buildDelete(uid, type, now, this.dataSync));
+    for (const [uid, type] of this.created) this.send(buildDelete(uid, type, now, this.sentTo.get(uid)));
     this.created.clear();
+    this.sentTo.clear();
     this.ended = true;
     return removed;
   }
 }
 
-export interface PlayerOptions extends Omit<RunOptions, "dataSync" | "onCreated"> {
+export interface PlayerOptions extends Omit<RunOptions, "dataSync" | "viewDataSyncs" | "onCreated"> {
   /** Publish into this Data Sync, so only its subscribers see the Run. */
   dataSync?: DataSync;
+  /**
+   * Format 6: one Data Sync per View, for a Scenario with Views (see `scenarioDataSyncs`).
+   * Used in place of `dataSync`.
+   */
+  dataSyncs?: ScenarioDataSync[];
   tickMs?: number;
   /** Told about Data Sync problems; the Run keeps playing. */
   onError?: (err: Error) => void;
 }
 
 /**
- * Plays a Run from the real clock, keeping its Data Sync (if any) up to date:
- * the Data Sync is created if missing, items are added as they appear, and Reset
- * empties them out of it again.
+ * Plays a Run from the real clock, keeping its Data Syncs (if any) up to date:
+ * they are created if missing, items are added as they appear, and Reset
+ * empties them out again.
  */
 export const SPEEDS = [1, 2, 5, 10] as const;
 export type Speed = (typeof SPEEDS)[number];
@@ -308,34 +348,47 @@ export class RunPlayer {
   /** Run Time is `base` plus real time since `since`, times `speed`, while playing. */
   private clock = { started: false, playing: false, base: 0, since: 0, speed: 1 as Speed };
 
+  private readonly dataSyncs: ScenarioDataSync[];
+  private readonly byName: Map<string, DataSync>;
+
   constructor(
     scenario: Scenario,
     private readonly send: Send,
     private readonly options: PlayerOptions = {},
   ) {
-    const ds = options.dataSync;
+    this.dataSyncs = options.dataSyncs ?? (options.dataSync ? [{ ds: options.dataSync }] : []);
+    this.byName = new Map(this.dataSyncs.map((d) => [d.ds.name, d.ds]));
+    const perView = this.dataSyncs.filter((d) => d.view);
     this.run = new Run(scenario, send, {
       ...options,
-      dataSync: ds?.name,
-      onCreated: ds ? (uid) => this.queue(() => ds.add([uid])) : undefined,
+      dataSync: perView.length ? undefined : this.dataSyncs[0]?.ds.name,
+      viewDataSyncs: perView.length ? Object.fromEntries(perView.map((d) => [d.view!.id, d.ds.name])) : undefined,
+      onCreated: this.dataSyncs.length
+        ? (uid, names) => {
+            for (const name of names) {
+              const ds = this.byName.get(name);
+              if (ds) this.queue(() => ds.add([uid]));
+            }
+          }
+        : undefined,
     });
   }
 
-  /** What starting found: a new Data Sync, this device's own, or one it took back. */
-  dataSyncFound: EnsureResult | undefined;
+  /** What starting found for each Data Sync: new, this device's own, or one it took back. */
+  readonly dataSyncsFound = new Map<string, EnsureResult>();
 
-  /** The Data Sync this Run publishes into, if any. */
-  get dataSyncName(): string | undefined {
-    return this.options.dataSync?.name;
+  /** The Data Syncs this Run publishes into: one, or one per View. */
+  get dataSyncNames(): string[] {
+    return this.dataSyncs.map((d) => d.ds.name);
   }
 
   async start(): Promise<void> {
     const s = this.run.scenario;
-    const ds = this.options.dataSync;
-    if (ds) {
+    if (this.dataSyncs.length) {
       // Must be the first message on the connection: it tells the TAK Server who is sending.
-      this.send(buildIdentity(ds.creatorUid, "TAK Training Presenter", new Date()));
-      this.dataSyncFound = await ds.ensure(s.description?.trim() || s.name);
+      this.send(buildIdentity(this.dataSyncs[0].ds.creatorUid, "TAK Training Presenter", new Date()));
+      const about = s.description?.trim() || s.name;
+      for (const { ds, view } of this.dataSyncs) this.dataSyncsFound.set(ds.name, await ds.ensure(view ? `${view.name} view: ${about}` : about));
     }
     this.clock = { started: true, playing: true, base: 0, since: Date.now(), speed: 1 };
     this.tick();
@@ -396,9 +449,14 @@ export class RunPlayer {
   /** Stop the Run, remove its items from TAK Clients and empty them out of the Data Sync. */
   async reset(): Promise<void> {
     clearInterval(this.timer);
-    const removed = this.run.reset(new Date());
-    const ds = this.options.dataSync;
-    if (ds) for (const uid of removed) this.queue(() => ds.remove(uid));
+    const where = this.run.dataSyncsOfItems;
+    this.run.reset(new Date());
+    for (const [uid, names] of where) {
+      for (const name of names) {
+        const ds = this.byName.get(name);
+        if (ds) this.queue(() => ds.remove(uid));
+      }
+    }
     await this.pending;
   }
 

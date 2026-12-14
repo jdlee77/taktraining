@@ -150,3 +150,6 @@ dialog.data-syncs label.check { display: flex; align-items: center; gap: 6px; wh
 #manage-data-syncs { align-self: flex-start; }
 dialog.data-syncs label.check { flex: 0 0 auto; }
 dialog.data-syncs label.check input { flex: none; width: 20px; height: 20px; min-height: 0; padding: 0; margin: 0; }
+.view-list { margin: 6px 0 0; padding-left: 18px; }
+.view-list li { margin: 2px 0; }
+.view-list code { font-size: .85em; overflow-wrap: anywhere; }

@@ -41,7 +41,7 @@ TAK Training plays scripted **Scenarios** into a TAK Server so that people holdi
 | **Presenter app** | An Android app for the Presenter's tablet. It enrolls with your TAK Server by QR code, plays a Scenario at 1× to 10×, pauses, jumps to Cues, and resets everything off every TAK Client. The Builder is built in. |
 | **Command line** | The same engine for a laptop or for scripting, over TCP or TLS. |
 
-Every Run is published into a read-only **Data Sync** that Participants subscribe to, so they see it without any setup beyond joining it.
+Every Run is published into a read-only **Data Sync** that Participants subscribe to, so they see it without any setup beyond joining it. With **Views**, each role gets its own Data Sync and a less cluttered picture.
 
 **Highlights**
 
@@ -50,6 +50,7 @@ Every Run is published into a read-only **Data Sync** that Participants subscrib
 - 🚒 **Fire and incident iconset**: 38 original icons (engines, tenders, crews, dozers, helitack, ICP, staging, helispots…) that fall back to standard symbols where the iconset isn't installed.
 - 🛣️ **Snap to roads**, **orbits** for aircraft and drones, **convoys and flights**, pinned arrival times and altitude.
 - 📥 **Import KML, KMZ and GPX**, including recorded tracks that replay at their recorded speeds, and **export KML** with timed Actor tracks for Google Earth's time slider.
+- 👥 **Views by role**: give Command, Incident and Company (or your own roles) their own Data Sync, and choose what each item shows in. The chief at HQ sees the big picture; the company officer sees the hydrant.
 - ⏯️ **Preview before you play**: a timeline with lanes, a playhead and Cues, and an Issues list that catches problems before export.
 
 ## Screenshots
@@ -92,6 +93,7 @@ Use it at **https://jdlee77.github.io/taktraining/**, or offline: open `builder.
 | **Followers**: convoys and flights that stay a set distance behind a leader | **Preview** with alerts glowing red and Chat Messages over the map |
 | **Markers, Routes and Shapes** that appear and disappear at set times | **Measure** distances and bearings |
 | **Alerts** (911, Ring The Bell, In Contact, Geo-fence Breached) and **Chat Messages** | **Issues**: errors that block export, and warnings |
+| **Views**: one Data Sync per role, and "Shows in" ticks on every item | **Show** one View to check what that role will see |
 | **Import** from KML, KMZ (including ATAK exports) and GPX | **Export zip** for the Presenter app; **Open zip** to edit it again; **Export KML** for Google Earth and ATAK |
 
 **On a phone** the map fills the screen, the panels slide up from a tab bar at the bottom, and the header's buttons move into a ⋯ menu. See [On a phone](docs/user-guide.md#on-a-phone).
@@ -137,7 +139,7 @@ After enrollment, the app trusts only the CA your server returned. It doesn't ch
 ### Run a Scenario
 
 1. **Choose a Scenario** and set the **Anchor** (tap the map, **Use my position**, or type lat/lon) if it's relocatable.
-2. Under **Run**, check the **Data Sync name**, or type your own (no spaces; **Default** puts the Scenario's name back). To let Participants subscribe before you start, tap **Create**; Start also creates it if needed. Once created, the name is locked.
+2. Under **Run**, check the **Data Sync name**, or type your own (no spaces; **Default** puts the Scenario's name back). To let Participants subscribe before you start, tap **Create**; Start also creates it if needed. Once created, the name is locked. If the Scenario has **Views**, the app lists each View's Data Sync: tell each Participant which one to subscribe to. Start, Create, Clear and Delete handle all of them.
 3. Tap **Start**. While it plays you can:
    - **Pause** it. Actors hold position on TAK Clients rather than greying out.
    - Play it at **1×, 2×, 5× or 10×**.
@@ -190,13 +192,15 @@ While it runs, type `pause`, `resume`, `speed 10`, `cues`, `cue <name>` or `rese
 | `--data-sync-name <name>` | Use your own Data Sync name instead of the default |
 | `--insecure` | Accept a self-signed or mismatched certificate (demo servers only) |
 
-`npm start -- clear scenarios/convoy-demo --server …` clears the Scenario's Data Sync, and `npm start -- delete …` clears and deletes it. Both take the same options as `run --data-sync`.
+`npm start -- clear scenarios/convoy-demo --server …` clears the Scenario's Data Sync, and `npm start -- delete …` clears and deletes it. Both take the same options as `run --data-sync`. For a Scenario with Views, `run`, `clear` and `delete` work on every View's Data Sync.
 
 On a TAK Client connected to the same server, pan to the Anchor. You should see **ALPHA-1** driving a 600 m square, a **RALLY POINT** after 5 s and **OBJ GOLD** after 1 minute. Type `reset` (or press Ctrl+C) and they disappear from every TAK Client.
 
 ## How Runs reach Participants
 
 Both the app and the command line publish each Run into the Scenario's **Data Sync**. Its name defaults to the Scenario's name in CamelCase with no spaces (`TAKTrainingConvoyDemo` for "Convoy demo"), and you can change it before the Data Sync is created: letters, digits, `-`, `_` and `.` only. Participants subscribe to it in ATAK or CloudTAK, but it's **read-only** for them.
+
+A Scenario with **Views** has one Data Sync per View, named with the View on the end (`TAKTrainingStructureFire-Command`, `TAKTrainingStructureFire-Company`). Each item goes to the Data Syncs of the Views that show it, in one message that TAK Server delivers to each subscriber once. See the user guide's [Views](docs/user-guide.md#16-views-what-each-role-sees) and [ADR-0006](docs/adr/0006-views-use-one-data-sync-each.md).
 
 Each Data Sync is owned by the device that created it: the tablet, or the machine running the command line. That device keeps the owner token TAK Server issues, and another device can't publish into the same Data Sync. If the device loses the token, for example because TAK Server answered the create with an error after making the Data Sync, the next **Start**, **Create**, **Clear** or **Delete** gets it back from the TAK Server. That works as long as the device and its TAK Server user are the same. To switch devices, or after reinstalling the app (which gives the tablet a new identity), delete the Data Sync under **Data Syncs on this TAK Server…** or on the TAK Server, or change the Data Sync name, and the next Start creates it again. See [ADR-0003](docs/adr/0003-data-syncs-read-only-one-owner-device.md).
 
@@ -238,7 +242,7 @@ cues:
   - { name: Objective marked, at: "+01:00" }
 ```
 
-The current format is `version: 5`; older files are still read. Actors can follow other Actors, orbit, pin arrival times and carry an iconset icon. Timeline events are markers, Routes, Shapes, alerts and Chat Messages. The full reference is in the user guide's appendix, [Writing scenario.yaml by hand](docs/user-guide.md#appendix-writing-scenarioyaml-by-hand). Vocabulary is in [CONTEXT.md](CONTEXT.md), and key decisions are in [docs/adr](docs/adr).
+The current format is `version: 6`; older files are still read. Actors can follow other Actors, orbit, pin arrival times and carry an iconset icon, and any item can be limited to some Views. Timeline events are markers, Routes, Shapes, alerts and Chat Messages. The full reference is in the user guide's appendix, [Writing scenario.yaml by hand](docs/user-guide.md#appendix-writing-scenarioyaml-by-hand). Vocabulary is in [CONTEXT.md](CONTEXT.md), and key decisions are in [docs/adr](docs/adr).
 
 ## Development
 
@@ -266,7 +270,7 @@ Replace the development key with your organisation's before distributing the app
 **Releasing the app.** The [Release the Presenter app](.github/workflows/release-apk.yml) workflow tests, builds, signs and publishes the APK when you push a version tag:
 
 1. Once: run `scripts/make-release-keystore.sh` on your own computer and add the four secrets it prints under **Settings → Secrets and variables → Actions**. Keep the keystore and its password safe and backed up: every future version must be signed with the same key.
-2. For each release: raise `versionCode` and `versionName` in `android/app/build.gradle.kts`, write the notes in `docs/releases/v<version>.md` (optional), commit, then tag and push: `git tag v0.6.2 && git push origin v0.6.2`. A tag with a suffix, such as `v0.7.0-beta.1`, makes a pre-release.
+2. For each release: raise `versionCode` and `versionName` in `android/app/build.gradle.kts`, write the notes in `docs/releases/v<version>.md` (optional), commit, then tag and push: `git tag v0.7.0 && git push origin v0.7.0`. A tag with a suffix, such as `v0.7.0-beta.1`, makes a pre-release.
 
 The workflow refuses a tag that doesn't match `versionName`. Running it by hand from the Actions tab builds the APK as a workflow artifact without releasing it.
 
@@ -281,7 +285,8 @@ The workflow refuses a tag that doesn't match `versionName`. Running it by hand 
 - Chat Messages sent into a Data Sync show up in ATAK's All Chat Rooms;
 - Routes and Shapes draw as expected;
 - ATAK, WinTAK and CloudTAK import the TAK Training iconset and draw its icons, with the standard symbol where it isn't installed;
-- the Builder's KML export opens in ATAK (Import → Local SD) as well as in Google Earth.
+- the Builder's KML export opens in ATAK (Import → Local SD) as well as in Google Earth;
+- a Participant subscribed to two Views sees an item that's in both only once.
 
 ## License
 

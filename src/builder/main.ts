@@ -2,10 +2,11 @@
 import L from "leaflet";
 import { bearing, destination, distance, planPath, rectangleCorners, scenarioDuration, type PathPlan } from "../geo.ts";
 import {
-  ALERT_KINDS, formatOffset, parseOffset, parseScenario, PATH_ENDS, ROUTE_METHODS, TEAM_COLORS, TEAM_ROLES,
+  ALERT_KINDS, formatOffset, MAX_VIEWS, VIEW_PRESETS, viewSuffix, parseOffset, parseScenario, PATH_ENDS, ROUTE_METHODS, TEAM_COLORS, TEAM_ROLES,
   type AlertKind, type LatLon, type PathEnd, type RouteMethod, type Scenario, type ShapeKind,
 } from "../scenario.ts";
 import { snapshotAt } from "../snapshot.ts";
+import { dataSyncNameFor } from "../datasync.ts";
 import { readScenarioZip, writeScenarioZip } from "../zip.ts";
 import { nativeBridge } from "../app/bridge.ts";
 import { libraryText, saveToLibrary } from "../app/library.ts";
@@ -132,8 +133,22 @@ function startOf(id: string): LatLon | undefined {
 const selectedActor = () => (selection?.kind === "actor" ? actorById(selection.id) : undefined);
 const sideColor = (sideId?: string) => draft.sides.find((s) => s.id === sideId)?.color;
 const itemColor = (item: { side?: string; type: string }) => sideColor(item.side) ?? colorForType(item.type);
-const shownBySide = (item: { side?: string }): boolean =>
-  sideFilter === "all" || (sideFilter === "none" ? !item.side : item.side === sideFilter);
+/** The View the "Show" filter picks ("view:<id>"), if it picks one. */
+const viewFilter = () => (sideFilter.startsWith("view:") ? sideFilter.slice(5) : undefined);
+const inView = (item: { views?: string[] }, view: string) => !item.views?.length || item.views.includes(view);
+const shownBySide = (item: { side?: string; views?: string[] }): boolean => {
+  const view = viewFilter();
+  if (view) return inView(item, view);
+  return sideFilter === "all" || (sideFilter === "none" ? !item.side : item.side === sideFilter);
+};
+/** Whether an alert or Chat Message passes the "Show" filter: by its own Views, or by its Actor's Side. */
+const eventShown = (x: { views?: string[] }, actorId: string): boolean => {
+  if (viewFilter()) return shownBySide(x);
+  const actor = actorById(actorId);
+  return !actor || shownBySide(actor);
+};
+/** The Side a new item gets: the one the "Show" filter picks, if it picks a Side. */
+const sideOfAuthor = () => (sideFilter !== "all" && sideFilter !== "none" && !viewFilter() ? { side: sideFilter } : {});
 
 function unitFor(type: string): SpeedUnit {
   return settings.unit === "auto" ? defaultsFor(parseCotType(type)?.dimension).unit : settings.unit;
@@ -319,6 +334,8 @@ function renderScenarioTab() {
     ),
   );
 
+  renderViews();
+
   const cues = $("cues");
   const sorted = [...draft.cues].sort((a, b) => a.at - b.at);
   cues.replaceChildren(
@@ -359,6 +376,86 @@ $("add-side").addEventListener("click", () =>
   change((d) => d.sides.push({ id: uniqueId(`side-${d.sides.length + 1}`, d.sides.map((s) => s.id)), name: `Side ${d.sides.length + 1}`, color: SIDE_COLORS[d.sides.length % SIDE_COLORS.length] })),
 );
 $("add-cue").addEventListener("click", addCueAtPlayhead);
+$("add-view").addEventListener("click", () => {
+  if (draft.views.length >= MAX_VIEWS) return toast(`A Scenario can have up to ${MAX_VIEWS} Views.`, true);
+  change((d) => {
+    const n = d.views.length + 1;
+    d.views.push({ id: uniqueId(`view-${n}`, d.views.map((v) => v.id)), name: uniqueViewName(d, `View ${n}`) });
+  });
+});
+$("view-preset").addEventListener("change", (e) => {
+  const select = e.target as HTMLSelectElement;
+  const preset = VIEW_PRESETS.find((p) => p.name === select.value);
+  select.value = "";
+  if (!preset) return;
+  const tagged = allItems(draft).filter((x) => x.views?.length).length;
+  if (draft.views.length && !confirm(`Replace the ${draft.views.length} View${draft.views.length === 1 ? "" : "s"} with ${preset.name}?${tagged ? ` ${tagged} item${tagged === 1 ? "" : "s"} will show in every View again.` : ""}`)) return;
+  change((d) => {
+    d.views = preset.views.map((v) => ({ ...v }));
+    for (const x of allItems(d)) delete x.views;
+  });
+  toast(`${preset.name} Views added. Untick "Shows in" on an item to keep it out of a View.`);
+});
+
+/** Every item that can be shown in Views. */
+const allItems = (d: Draft): { views?: string[] }[] => [...d.actors, ...d.markers, ...d.routes, ...d.shapes, ...d.alerts, ...d.chats];
+
+/** `name`, or `name 2`, `name 3`…, so no two Views share a Data Sync name. */
+function uniqueViewName(d: Draft, name: string, except?: string): string {
+  const taken = new Set(d.views.filter((v) => v.id !== except).map((v) => viewSuffix(v.name).toLowerCase()));
+  let out = name;
+  for (let n = 2; taken.has(viewSuffix(out).toLowerCase()); n++) out = `${name} ${n}`;
+  return out;
+}
+
+function renderViews() {
+  const preset = $<HTMLSelectElement>("view-preset");
+  if (!preset.options.length)
+    preset.replaceChildren(h("option", { value: "" }, "a set of Views…"), ...VIEW_PRESETS.map((p) => h("option", { value: p.name }, `${p.name}: ${p.views.map((v) => v.name).join(", ")}`)));
+  const count = (id: string) => allItems(draft).filter((x) => x.views?.length && !x.views.includes(id)).length;
+  $("views").replaceChildren(
+    ...draft.views.map((v) =>
+      h("li", {},
+        h("input", {
+          value: v.name,
+          maxlength: "40",
+          "aria-label": "View name",
+          dataset: { key: `view-${v.id}` },
+          onchange: (e: Event) => {
+            const name = (e.target as HTMLInputElement).value.trim();
+            if (!viewSuffix(name)) {
+              (e.target as HTMLInputElement).value = v.name;
+              return toast("A View's name needs letters or digits: it ends its Data Sync's name.", true);
+            }
+            change((d) => (d.views.find((x) => x.id === v.id)!.name = uniqueViewName(d, name, v.id)));
+          },
+        }),
+        h("small", { class: "muted", title: "Items kept out of this View" }, count(v.id) ? `−${count(v.id)}` : ""),
+        h("button", {
+          class: "secondary small danger",
+          title: "Delete this View (its items are kept)",
+          "aria-label": `Delete ${v.name}`,
+          onclick: () =>
+            change((d) => {
+              d.views = d.views.filter((x) => x.id !== v.id);
+              for (const x of allItems(d)) {
+                if (!x.views) continue;
+                x.views = x.views.filter((id) => id !== v.id);
+                // Down to nothing or everything: the item shows in every View.
+                if (!x.views.length || x.views.length === d.views.length) delete x.views;
+              }
+              if (sideFilter === `view:${v.id}`) sideFilter = "all";
+            }),
+        }, "✕"),
+      ),
+    ),
+  );
+  const base = dataSyncNameFor({ name: draft.name } as Scenario);
+  $("views-note").textContent = draft.views.length
+    ? `Data Syncs: ${draft.views.map((v) => `${base}-${viewSuffix(v.name)}`).join(", ")}. The Presenter can change the first part.`
+    : "No Views: everyone subscribes to the one Data Sync and sees everything.";
+  ($("add-view") as HTMLButtonElement).disabled = draft.views.length >= MAX_VIEWS;
+}
 $("cue-here").addEventListener("click", addCueAtPlayhead);
 
 function addCueAtPlayhead() {
@@ -399,6 +496,9 @@ function renderItems() {
     h("option", { value: "all" }, "Everything"),
     ...draft.sides.map((s) => h("option", { value: s.id }, s.name)),
     h("option", { value: "none" }, "No Side"),
+    ...(draft.views.length
+      ? [h("optgroup", { label: "What a View shows" }, ...draft.views.map((v) => h("option", { value: `view:${v.id}` }, `${v.name} View`)))]
+      : []),
   );
   if (![...filter.options].some((o) => o.value === sideFilter)) sideFilter = "all";
   filter.value = sideFilter;
@@ -423,16 +523,13 @@ function renderItems() {
       side ? h("span", { class: "side-dot", style: `background:${sideColor(side)}`, title: draft.sides.find((s) => s.id === side)?.name }) : null,
     );
   const span = (x: { at: number; until?: number }) => `${fmt(x.at)}${x.until !== undefined ? ` to ${fmt(x.until)}` : ""}`;
-  const actorShown = (id: string) => {
-    const a = actorById(id);
-    return !a || shownBySide(a);
-  };
   const actors = draft.actors.filter(shownBySide);
   const markers = draft.markers.filter(shownBySide);
   const routes = draft.routes.filter(shownBySide);
   const shapes = draft.shapes.filter(shownBySide);
-  const alerts = draft.alerts.filter((x) => actorShown(x.actor));
-  const chats = draft.chats.filter((x) => actorShown(x.from));
+  // Filtering by View, an Alert or Chat Message goes by its own Views; by Side, by its Actor's.
+  const alerts = draft.alerts.filter((x) => eventShown(x, x.actor));
+  const chats = draft.chats.filter((x) => eventShown(x, x.from));
   const group = (name: string, n: number) => (n ? h("li", { class: "item-group" }, `${name} (${n})`) : null);
   const callsignOf = (id: string) => actorById(id)?.callsign ?? "(deleted Actor)";
   const rest = [
@@ -479,7 +576,7 @@ $("add-actor").addEventListener("click", () =>
         type,
         ...(icon ? { icon } : {}),
         appear: 0,
-        ...(sideFilter !== "all" && sideFilter !== "none" ? { side: sideFilter } : {}),
+        ...sideOfAuthor(),
         path: { speed, end: "hold", points: [] },
       }),
     );
@@ -513,7 +610,7 @@ function addMarkerAt(p: LatLon) {
       lat: p.lat,
       lon: p.lon,
       at: Math.round(playhead),
-      ...(sideFilter !== "all" && sideFilter !== "none" ? { side: sideFilter } : {}),
+      ...sideOfAuthor(),
     }),
   );
   setTool("select");
@@ -598,6 +695,7 @@ function identityFields(kind: "actor" | "marker", item: DraftActor | DraftMarker
         else delete x.side;
       }),
     }, h("option", { value: "" }, "None"), ...draft.sides.map((s) => h("option", { value: s.id, selected: item.side === s.id }, s.name)))),
+    viewsField(kind, item),
     h("label", { class: "field" }, "Remarks (shown on TAK Clients)", h("textarea", {
       rows: 2,
       dataset: { key: "remarks" },
@@ -1061,7 +1159,6 @@ const SHAPE_NAMES: Record<ShapeKind, string> = { circle: "Circle", rectangle: "R
 const ALERT_NAMES: Record<AlertKind, string> = {
   "911": "911 Alert", "ring-the-bell": "Ring The Bell", "in-contact": "In Contact", "geofence-breached": "Geo-fence Breached",
 };
-const sideOfAuthor = () => (sideFilter !== "all" && sideFilter !== "none" ? { side: sideFilter } : {});
 
 /** Appear and remove times for a Route or Shape. */
 function spanFields(kind: "route" | "shape", item: { id: string; at: number; until?: number }): HTMLElement {
@@ -1083,6 +1180,40 @@ function sideField(kind: "route" | "shape", item: { id: string; side?: string })
       else delete x.side;
     }),
   }, h("option", { value: "" }, "None"), ...draft.sides.map((s) => h("option", { value: s.id, selected: item.side === s.id }, s.name))));
+}
+
+/**
+ * "Shows in" ticks, one per View: every box ticked means every View, which is what a
+ * new item gets. Nothing shows when the draft has no Views.
+ */
+function viewsField(kind: ItemKind, item: { id: string; views?: string[] }): HTMLElement | null {
+  if (!draft.views.length) return null;
+  const ticked = (v: string) => inView(item, v);
+  return h("fieldset", { class: "field views-field" },
+    h("legend", {}, "Shows in"),
+    ...draft.views.map((v) =>
+      h("label", { class: "check" },
+        h("input", {
+          type: "checkbox",
+          checked: ticked(v.id),
+          dataset: { key: `view-${v.id}` },
+          onchange: (e: Event) => {
+            const on = (e.target as HTMLInputElement).checked;
+            const next = draft.views.map((x) => x.id).filter((id) => (id === v.id ? on : ticked(id)));
+            if (!next.length) {
+              (e.target as HTMLInputElement).checked = true;
+              return toast("An item has to show in at least one View. Delete it if no one should see it.", true);
+            }
+            changeItem<{ views?: string[] }>(kind, item.id, (x) => {
+              if (next.length === draft.views.length) delete x.views;
+              else x.views = next;
+            });
+          },
+        }),
+        v.name,
+      ),
+    ),
+  );
 }
 
 function remarksField(kind: "route" | "shape", item: { id: string; remarks?: string }): HTMLElement {
@@ -1232,6 +1363,7 @@ function routeEditor(r: DraftRoute): Child[] {
         })),
       ),
       sideField("route", r),
+      viewsField("route", r),
       remarksField("route", r),
       h("p", { class: "muted" }, "Participants find it in their Routes list and can navigate it."),
     ),
@@ -1348,6 +1480,7 @@ function shapeEditor(sh: DraftShape): Child[] {
           }))
         : null,
       sideField("shape", sh),
+      viewsField("shape", sh),
       remarksField("shape", sh),
     ),
     h("section", {}, h("h2", {}, "Timing"), spanFields("shape", sh)),
@@ -1390,6 +1523,7 @@ function alertEditor(al: DraftAlert): Child[] {
           else x.until = t;
         }), { optional: true, placeholder: "stays on" })),
       ),
+      viewsField("alert", al),
       h("p", { class: "muted" }, "TAK Clients sound the alarm and show the alert where the Actor is, as if it had pressed its emergency button. It's sent again every 15 seconds until it's cancelled."),
     ),
     h("section", {}, deleteButton("Delete alert", (d) => (d.alerts = d.alerts.filter((x) => x.id !== al.id)))),
@@ -1409,6 +1543,7 @@ function chatEditor(c: DraftChat): Child[] {
         onchange: (e: Event) => set((x) => (x.text = (e.target as HTMLTextAreaElement).value.trim())),
       })),
       h("label", { class: "field" }, "Sent at", timeInput(c.at, "at", (t) => set((x) => (x.at = Math.max(0, t))))),
+      viewsField("chat", c),
       h("p", { class: "muted" }, "Arrives in All Chat Rooms for the Data Sync's subscribers. A Cue jump past it skips it."),
     ),
     h("section", {}, deleteButton("Delete Chat Message", (d) => (d.chats = d.chats.filter((x) => x.id !== c.id)))),
@@ -1746,6 +1881,7 @@ function renderMap() {
 
     const start = startOf(a.id);
     const m = L.marker([start?.lat ?? 0, start?.lon ?? 0], {
+      opacity: faded ? 0.35 : 1,
       icon: symbolIcon(a.type, selected ? "selected" : "", a.icon),
       keyboard: false,
       bubblingMouseEvents: false,
@@ -1763,6 +1899,7 @@ function renderMap() {
     const selected = selection?.kind === "marker" && selection.id === mk.id;
     const m = L.marker([mk.lat, mk.lon], {
       icon: symbolIcon(mk.type, selected ? "selected" : "", mk.icon),
+      opacity: shownBySide(mk) ? 1 : 0.35,
       draggable: tool === "select",
       keyboard: false,
       bubblingMouseEvents: false,
@@ -2525,14 +2662,11 @@ function renderTimeline() {
   for (const sh of draft.shapes.filter(shownBySide)) spanBar("shape", sh, sh.label || SHAPE_NAMES[sh.kind], sh.color, "stays");
   for (const al of draft.alerts) {
     const actor = actorById(al.actor);
-    if (actor && !shownBySide(actor)) continue;
+    if (!eventShown(al, al.actor)) continue;
     spanBar("alert", al, `${actor?.callsign ?? "?"} ${ALERT_NAMES[al.kind]}`, "#ff3b30", "until the end");
   }
   // Chat Messages: one lane, a dot for each message.
-  const chats = draft.chats.filter((c) => {
-    const actor = actorById(c.from);
-    return !actor || shownBySide(actor);
-  });
+  const chats = draft.chats.filter((c) => eventShown(c, c.from));
   if (chats.length) {
     const track = h("div", { class: "track" });
     for (const c of chats) {
@@ -2664,13 +2798,13 @@ function renderEventList() {
     events.push({ t: sh.at, text: `${name} appears`, sel });
     if (sh.until !== undefined) events.push({ t: sh.until, text: `${name} is removed`, sel });
   }
-  for (const al of draft.alerts) {
+  for (const al of draft.alerts.filter((x) => eventShown(x, x.actor))) {
     const sel = { kind: "alert" as const, id: al.id };
     const who = actorById(al.actor)?.callsign ?? "?";
     events.push({ t: al.at, text: `🚨 ${who} sends ${ALERT_NAMES[al.kind]}`, sel });
     if (al.until !== undefined) events.push({ t: al.until, text: `${who} cancels the alert`, sel });
   }
-  for (const c of draft.chats) {
+  for (const c of draft.chats.filter((x) => eventShown(x, x.from))) {
     events.push({ t: c.at, text: `💬 ${actorById(c.from)?.callsign ?? "?"}: ${c.text}`, sel: { kind: "chat", id: c.id } });
   }
   for (const c of draft.cues) events.push({ t: c.at, text: `Cue: ${c.name}`, sel: { kind: "cue", id: c.id } });
