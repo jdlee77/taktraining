@@ -147,3 +147,7 @@ The app is a WebView around the console in `src/app` (the same engine as the com
 KML export from the Builder; saved Anchor locations; onboarding for Participants; the Embedded Server; and recording Scenarios.
 
 **Not yet checked on a real TAK Server or tablet.** In particular, check that Chat Messages sent into a Data Sync show up in ATAK's All Chat Rooms, that Routes and Shapes draw as expected, and that ATAK, WinTAK and CloudTAK import the TAK Training iconset and draw its icons (with the standard symbol where it isn't installed). The engine, console and Data Sync calls are tested against stand-in servers. The Android native code (enrollment, keystore, TLS, saving files, the back button) compiles, but hasn't run on a device yet.
+
+## License
+
+[MIT](LICENSE), copyright (c) 2026 Jon Lee. This covers the code, the documentation and the TAK Training iconset's icons. The dependencies have their own licenses (all permissive: MIT, BSD and ISC). Map tiles, routing and place search come from outside services with their own terms.

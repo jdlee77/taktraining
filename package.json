@@ -2,6 +2,7 @@
   "name": "taktraining",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Play scripted Scenarios into a TAK environment to showcase TAK capabilities",
   "type": "module",
   "bin": {
