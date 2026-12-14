@@ -150,4 +150,4 @@ KML export from the Builder; saved Anchor locations; onboarding for Participants
 
 ## License
 
-[MIT](LICENSE), copyright (c) 2026 Jon Lee. This covers the code, the documentation and the TAK Training iconset's icons. The dependencies have their own licenses, all permissive (MIT, Apache 2.0, BSD and ISC).. Map tiles, routing and place search come from outside services with their own terms.
+[MIT](LICENSE), copyright (c) 2026 Jon Lee. This covers the code, the documentation and the TAK Training iconset's icons. The dependencies have their own licenses, all permissive (MIT, Apache 2.0, BSD and ISC). Map tiles, routing and place search come from outside services with their own terms.
