@@ -35,7 +35,7 @@ Build a Scenario on a map, then play it into your TAK Server so Participants on 
 
 TAK Training plays scripted **Scenarios** into a TAK Server so that people holding TAK Clients can see what TAK can do, and practise using it, without staging the real thing.
 
-| | |
+| Part | What it does |
 |---|---|
 | **Scenario Builder** | A web app for laptops and tablets. Draw Paths on a map, pick MIL-STD-2525C, public-safety and fire symbols, add markers, Routes, Shapes, alerts and Chat Messages, and arrange them on a timeline. A wizard builds a complete first draft from a few answers. |
 | **Presenter app** | An Android app for the Presenter's tablet. It enrolls with your TAK Server by QR code, plays a Scenario at 1× to 10×, pauses, jumps to Cues, and resets everything off every TAK Client. The Builder is built in. |
