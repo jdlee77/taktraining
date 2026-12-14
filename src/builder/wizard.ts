@@ -763,8 +763,9 @@ export function plan(a: WizardAnswers): Plan {
         const post = destination(destination(ign, downwind, along), downwind + flank, size * 0.25);
         const origin = destination(command, windFrom, 1500 + 400 * i);
         const arriveAt = first + i * 30;
+        const travel = (distance(origin, command) + distance(command, post)) / DRIVE;
         engines.push(p.actor(p.callsign("ENGINE"), friendly("EVU"), ours, DRIVE,
-          [point(origin), point(command), point(post, { arrive: arriveAt })], { appear: Math.max(reported, arriveAt - 240), snap: "driving" }));
+          [point(origin), point(command), point(post, { arrive: arriveAt })], { appear: Math.max(reported, arriveAt - travel * 1.3), snap: "driving" }));
       }
       const flankLine = [0.1, 0.4, 0.7, 1].map((f) => destination(destination(ign, downwind, size * f), downwind - 90, size * 0.3));
       const crew = p.actor(p.callsign("CREW"), friendly("UCE"), ours, WALK,
@@ -885,6 +886,42 @@ export interface Built {
  * The draft for these answers: the plan without the unticked items (and anything that
  * depended on them), with ground Paths and Routes snapped to roads where it can.
  */
+/** How much faster than its own speed an arrival time may make an Actor go. */
+const ARRIVAL_SLACK = 2;
+
+/**
+ * Make an Actor's arrival times reachable at about its own speed: it appears earlier
+ * (not before the start) for its first one, and an arrival time it still can't make
+ * is dropped, so it drives at its speed and gets there late rather than racing.
+ */
+export function fitArrivals(actor: DraftActor): void {
+  if (actor.follow) return;
+  const pts = actor.path.points;
+  const hold = (i: number) => (pts[i].wait ?? 0) + (pts[i].orbit?.duration ?? 0);
+  const speeds: number[] = [];
+  let speed = actor.path.speed;
+  for (const q of pts) speeds.push((speed = q.speed ?? speed));
+  let from = 0;
+  let leave = actor.appear + hold(0);
+  for (let i = 1; i < pts.length; i++) {
+    const pin = pts[i].arrive;
+    if (pin === undefined) continue;
+    let need = 0;
+    for (let k = from; k < i; k++) need += distance(pts[k], pts[k + 1]) / speeds[k] + (k > from ? hold(k) : 0);
+    if (need > (pin - leave) * ARRIVAL_SLACK && from === 0) {
+      actor.appear = round(Math.max(0, pin - need - hold(0)));
+      leave = actor.appear + hold(0);
+    }
+    let arrived = pin;
+    if (need > (pin - leave) * ARRIVAL_SLACK) {
+      delete pts[i].arrive;
+      arrived = leave + need;
+    }
+    leave = arrived + hold(i);
+    from = i;
+  }
+}
+
 export async function buildDraft(a: WizardAnswers, snap?: Snapper): Promise<Built> {
   const pl = plan(a);
   const out = new Set(a.excluded);
@@ -913,6 +950,8 @@ export async function buildDraft(a: WizardAnswers, snap?: Snapper): Promise<Buil
     }
   };
   await snapList(actors, (t) => t.path.points, (t, pts) => (t.path.points = pts), (t) => t.id);
+  // Roads are longer than straight lines: keep arrival times an Actor can meet.
+  for (const x of actors) fitArrivals(x.item);
   const routes = keep(pl.routes);
   await snapList(routes, (t) => t.points as DraftPoint[], (t, pts) => (t.points = pts), (t) => t.id);
 

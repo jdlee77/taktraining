@@ -225,7 +225,7 @@ As soon as there's enough to go on, a preview of the Scenario appears on the map
 
 ![The story beats](user-guide/21-wizard-story.png)
 
-The type's story beats are spread across the length you chose. Each beat becomes a **Cue** 10 seconds before it, and the Actors' arrival times are **pinned**, so each beat happens on time.
+The type's story beats are spread across the length you chose. Each beat becomes a **Cue** 10 seconds before it, and the Actors' arrival times are **pinned**, so each beat happens on time. Once Paths are snapped to roads they can be much longer than the straight line. Then an Actor appears earlier so it can keep its arrival time at a sensible speed. If even that isn't enough, its arrival time is dropped and it arrives a little late, rather than racing.
 
 Type a new time (`4:30`) to move a beat. **Space them out again** undoes your changes.
 

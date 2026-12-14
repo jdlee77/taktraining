@@ -136,6 +136,28 @@ describe("the Scenario wizard", () => {
     expect(warnings.some((w) => /wasn't snapped to roads/.test(w))).toBe(true);
   });
 
+  it("keeps arrival times reachable when roads are much longer than the straight line", async () => {
+    // A road detour 15 km out of the way on every snapped Path: the Engines' drives to their posts.
+    const snap: Snapper = async (pts) => [pts[0], { lat: pts[0].lat + 0.135, lon: pts[0].lon }, ...pts.slice(1)];
+    for (const size of [1500, 20000]) {
+      const { draft } = await buildDraft(answered("wildfire", { options: { size } }), snap);
+      const warnings = findIssues(draft).map((i) => i.message);
+      expect(warnings.filter((w) => /km\/h/.test(w))).toEqual([]);
+      expect(errors(draft)).toEqual([]);
+    }
+    // Without the detour, the default Engines keep their arrival times.
+    const { draft } = await buildDraft(answered("wildfire"));
+    expect(draft.actors.filter((x) => x.callsign.startsWith("ENGINE")).every((x) => x.path.points.at(-1)!.arrive !== undefined)).toBe(true);
+  });
+
+  it("names the arrival time when a pinned waypoint makes an Actor too fast", async () => {
+    const { draft } = await buildDraft(answered("wildfire"));
+    const engine = draft.actors.find((x) => x.callsign === "ENGINE-1")!;
+    engine.path.points.at(-1)!.arrive = engine.appear + 10;
+    const w = findIssues(draft).map((i) => i.message).find((m) => m.startsWith("ENGINE-1 has to move"));
+    expect(w).toMatch(/to reach waypoint 3 by its arrival time, .*Clear that waypoint's arrival time, or make ENGINE-1 appear earlier/);
+  });
+
   it("doesn't snap a relocatable Scenario, and places it round the first place tapped", async () => {
     let calls = 0;
     const { draft } = await buildDraft(answered("pursuit", { placement: "relocatable" }), async (pts) => (calls++, pts));

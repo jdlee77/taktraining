@@ -1,5 +1,5 @@
 /** What's wrong with a draft. Errors stop it being exported; warnings are worth a look. */
-import { distance, planPath, scenarioDuration } from "../geo.ts";
+import { distance, legSpeeds, planPath, scenarioDuration } from "../geo.ts";
 import { formatOffset, untilOf } from "../scenario.ts";
 import { allIds, toPreviewScenario, type Draft } from "./draft.ts";
 import { parseCotType } from "./symbols.ts";
@@ -149,9 +149,14 @@ export function findIssues(d: Draft): Issue[] {
     }
     if (own.follow) continue; // its leader's speeds are checked already
     const limit = speedLimitFor(parseCotType(a.type)?.dimension);
-    const fastest = Math.max(0, ...plan.stretches.map((st) => st.speed));
-    if (fastest > limit) {
-      warn(`${a.callsign} moves at ${Math.round(toUnit(fastest, "km/h"))} km/h, which is too fast for its kind.`, a.id);
+    const fastest = plan.stretches.reduce<(typeof plan.stretches)[number] | undefined>((f, st) => (!f || st.speed > f.speed ? st : f), undefined);
+    if (fastest && fastest.speed > limit) {
+      const kmh = Math.round(toUnit(fastest.speed, "km/h"));
+      // A pinned arrival time sets the speed of the Legs before it, whatever the Speed field says.
+      const pin = fastest.speed > legSpeeds(a)[fastest.point] * 1.01 ? a.path.points.findIndex((p, i) => i > fastest.point && p.arrive !== undefined) : -1;
+      warn(pin > 0
+        ? `${a.callsign} has to move at ${kmh} km/h to reach waypoint ${pin + 1} by its arrival time, ${formatOffset(a.path.points[pin].arrive!)}. Clear that waypoint's arrival time, or make ${a.callsign} appear earlier.`
+        : `${a.callsign} moves at ${kmh} km/h, which is too fast for its kind.`, a.id);
     }
   }
   if (issues.some((i) => i.level === "error")) return issues;
