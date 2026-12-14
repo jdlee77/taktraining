@@ -22,6 +22,7 @@ import { findIssues, type Issue } from "./issues.ts";
 import { addImported, ImportError, readGeoFile, type Imported, type LinesAs } from "./importer.ts";
 import { DEFAULT_ROUTING, RoadError, snapToRoads, type RoadProfile } from "./roads.ts";
 import { closestOnSegment, simplify } from "./simplify.ts";
+import { AI_MODELS, loadAiSettings, maskKey, saveAiSettings, type AiModel } from "./ai.ts";
 import { openWizard, wizardBack, wizardOpen, wizardTakesClick } from "./wizard-ui.ts";
 import {
   AFFILIATIONS, ATAK_MARKERS, CATALOGUE, DIMENSIONS, PINNED, affiliationOf, cotType, describeType, findSymbol,
@@ -3008,7 +3009,24 @@ $("settings").addEventListener("click", () => {
   $<HTMLInputElement>("walking-url").value = settings.walkingUrl;
   $<HTMLInputElement>("driving-url").placeholder = DEFAULT_ROUTING.driving;
   $<HTMLInputElement>("walking-url").placeholder = DEFAULT_ROUTING.walking;
+  showAiSettings();
   $<HTMLDialogElement>("settings-dialog").showModal();
+});
+$<HTMLSelectElement>("ai-model").replaceChildren(...AI_MODELS.map((m) => h("option", { value: m.id }, m.name)));
+let forgetAiKey = false;
+function showAiSettings() {
+  const ai = loadAiSettings();
+  forgetAiKey = false;
+  $<HTMLInputElement>("ai-key").value = "";
+  $<HTMLSelectElement>("ai-model").value = ai.model;
+  $("ai-key-saved").textContent = ai.key ? `Saved key: ${maskKey(ai.key)}. Type a new one to replace it.` : "No key saved.";
+  $<HTMLButtonElement>("ai-forget").disabled = !ai.key;
+}
+$("ai-forget").addEventListener("click", () => {
+  forgetAiKey = true;
+  $<HTMLInputElement>("ai-key").value = "";
+  $("ai-key-saved").textContent = "The key will be forgotten when you tap Save.";
+  $<HTMLButtonElement>("ai-forget").disabled = true;
 });
 $<HTMLSelectElement>("tile-service").replaceChildren(
   ...TILE_SERVICES.map((s) => h("option", { value: s.id }, s.name + (s.url === OSM_TILES ? " (the default)" : ""))),
@@ -3026,6 +3044,13 @@ $("save-settings").addEventListener("click", (e) => {
     toast(`${problem} For example https://tile.openstreetmap.org/{z}/{x}/{y}.png`, true);
     return;
   }
+  const newKey = $<HTMLInputElement>("ai-key").value.trim();
+  if (newKey && !/^sk-ant-\S{10,}$/.test(newKey)) {
+    e.preventDefault();
+    toast("That doesn't look like an Anthropic API key: they start with sk-ant-.", true);
+    return;
+  }
+  saveAiSettings({ key: newKey || (forgetAiKey ? "" : loadAiSettings().key), model: $<HTMLSelectElement>("ai-model").value as AiModel });
   const routing = (id: string) => $<HTMLInputElement>(id).value.trim().replace(/\/+$/, "");
   for (const id of ["driving-url", "walking-url"]) {
     if (routing(id) && !/^https?:\/\/\S+$/.test(routing(id))) {

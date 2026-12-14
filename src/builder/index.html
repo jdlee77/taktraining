@@ -199,6 +199,12 @@
       <label class="field">Driving routing service<input id="driving-url" spellcheck="false"></label>
       <label class="field">Walking routing service<input id="walking-url" spellcheck="false"></label>
       <p class="muted">Any OSRM-compatible service, up to the profile (…/route/v1/driving). Leave empty for the public OpenStreetMap services, which allow light use only: for real use, host your own.</p>
+      <h3>Claude (optional)</h3>
+      <p class="muted">With your own Anthropic API key, the wizard can take a description in your words and have Claude ask the questions. The key stays in this browser only and is sent only to Anthropic; what you use is billed to your Anthropic account. Get a key at console.anthropic.com.</p>
+      <label class="field">Anthropic API key<input id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
+      <p id="ai-key-saved" class="muted"></p>
+      <label class="field">Model<select id="ai-model"></select></label>
+      <div class="row"><button type="button" id="ai-forget" class="secondary">Forget key</button></div>
       <div class="row end">
         <button value="cancel" class="secondary">Cancel</button>
         <button id="save-settings" value="save">Save</button>

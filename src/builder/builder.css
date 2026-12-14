@@ -239,7 +239,8 @@ aside.wizard-open > .tabs, aside.wizard-open > .tab { display: none !important; 
 .wizard-type { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; padding: 10px 12px; min-height: 0; background: var(--raised); border: 1px solid var(--line); color: var(--text); font-weight: 400; }
 .wizard-type b { font-size: .98rem; }
 .wizard-type span { color: var(--muted); font-size: .84rem; }
-.wizard-type.chosen { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.wizard-type { white-space: normal; min-width: 0; width: 100%; }
+.wizard-type.chosen, .wizard-type[aria-pressed="true"] { background: var(--raised); color: var(--text); border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
 .wizard .help { display: block; margin-top: 3px; font-size: .78rem; }
 .wizard-list { margin: 0 0 10px; }
 .wizard-list > li { margin-bottom: 6px; }
@@ -270,3 +271,20 @@ aside.wizard-open > .tabs, aside.wizard-open > .tab { display: none !important; 
 .start-card { position: absolute; z-index: 800; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100% - 32px)); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; box-shadow: 0 8px 30px #000a; }
 .start-card h2 { color: var(--text); font-size: .95rem; }
 .start-card .row { margin: 0; flex-wrap: wrap; }
+
+/* The wizard: asking Claude */
+.wizard-ai { margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.wizard-ai textarea, .wizard-reply textarea { width: 100%; }
+.wizard-reply { align-items: flex-end; flex-wrap: nowrap; }
+.wizard-reply textarea { flex: 1; min-width: 0; }
+.wizard-reply button { flex: none; }
+.wizard-question .q { font-weight: 600; font-size: 1.02rem; margin: 8px 0 4px; }
+.wizard-choices { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.wizard-choices button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; font-weight: 400; min-height: 40px; padding: 8px 14px; white-space: normal; }
+.wizard-choices .tag { display: block; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
+.wizard-history { margin-bottom: 8px; font-size: .88rem; }
+.wizard-history p { margin: 6px 0; }
+.wizard-thinking { color: var(--muted); animation: wizard-pulse 1.2s ease-in-out infinite; }
+@keyframes wizard-pulse { 50% { opacity: .45; } }
+.wizard-place .help { display: block; font-size: .82rem; color: var(--muted); }
+p.small { font-size: .84rem; }

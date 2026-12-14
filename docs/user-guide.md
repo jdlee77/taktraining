@@ -228,6 +228,32 @@ The draft opens on **Items**. Press ▶ to watch it, then refine it with everyth
 
 > On the tablet, the app's back button steps back through the wizard; from the first step, it leaves the wizard.
 
+### Let Claude ask the questions (optional)
+
+Instead of picking a type and answering the wizard's own questions, you can describe the Scenario in your own words and have **Claude** ask what it needs to know, one question at a time, the way an experienced exercise planner would. It needs your own Anthropic API key (see [Settings](#19-settings)); without one, the Type step says so and everything else works as before.
+
+![Describing the Scenario](user-guide/24-wizard-describe.png)
+
+1. On the **Type** step, describe the Scenario: what happens, how it ends, who's playing, and what they should learn. For example: *"A stolen car pursuit through town that ends with the driver running into a park, with a helicopter joining halfway. Patrol officers new to ATAK."*
+2. Tap **Ask Claude**. A **Questions** step appears.
+
+![A question from Claude](user-guide/25-wizard-question.png)
+
+3. Each question comes with a short reason and Claude's **recommended** answer at the top. Tap it, tap one of the other answers, or type your own and tap **Send** (or press Enter).
+4. Claude asks at most about eight questions. Tap **Enough, build it** at any time: Claude fills in whatever is still open with its recommendations.
+5. When Claude has what it needs, the wizard goes straight to **Places**. Claude never chooses places on the map itself, but it may note what each place should be, shown under the place as *Claude: …*. Tap the places as usual.
+
+![Places, with Claude's notes](user-guide/26-wizard-places-ai.png)
+
+6. **Story** shows the beats as Claude named and timed them, with its Chat Message for each beat. **Basics** and **Details** show the answers it filled in. Change anything, then **Build it** as usual.
+
+Good to know:
+
+- Claude only fills in the wizard's answers: the type, name, purpose, length, who's playing, how many units, air support, chat, the alert, the type's options, and the story beats' names, times and chat lines. The wizard still builds the draft, so the result always opens cleanly.
+- Your description and answers are saved with the Scenario, under the wizard's answers.
+- Picking a type card yourself after asking Claude leaves Claude's questions behind (the wizard asks first).
+- Each question is one request to Anthropic, billed to your API key. If Claude can't be reached, the key is refused, or Claude declines, the wizard says so and you can try again or carry on by hand.
+
 ---
 
 ## 5. Set up the Scenario
@@ -627,6 +653,13 @@ Imported items appear at the playhead, so move the playhead first if they should
   If OpenStreetMap shows "Access blocked" (it refuses pages opened from a file), the Builder switches to CARTO by itself and says so.
 - **Speeds in**: each Actor's usual unit (km/h on land, knots in the air and at sea), or mph or knots for everything. Distances follow this setting.
 - **Driving / Walking routing service**: the OSRM-compatible service used by **Snap to roads**. Leave these empty to use the public OpenStreetMap services, which are for light use only. Set your own if you snap a lot, or need to snap without reaching the public internet.
+
+- **Claude (optional)**: your **Anthropic API key** and the **Model** the wizard uses to ask questions (see [Let Claude ask the questions](#let-claude-ask-the-questions-optional)):
+  - Get a key at console.anthropic.com. Paste it and tap **Save**. Afterwards only its first and last characters are shown; type a new one to replace it.
+  - **Model**: **Claude Sonnet 5.5** (the default: fast, lower cost) or **Claude Opus 5.5** (more thorough).
+  - **Forget key**, then **Save**, removes it.
+
+  The key is kept in this browser only and is sent only to Anthropic. Anyone who can use this browser profile can use it, so forget it on a shared computer.
 
 Settings are kept in this browser, separately from drafts.
 

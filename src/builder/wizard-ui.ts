@@ -6,6 +6,7 @@
 import L from "leaflet";
 import { formatOffset, parseOffset, type LatLon } from "../scenario.ts";
 import { h, type Child } from "./dom.ts";
+import { AiError, answer as answerAi, claudeClient, loadAiSettings, nextTurn, startConversation, type Conversation } from "./ai.ts";
 import {
   beatsFor, buildDraft, CUSTOM_KINDS, defaultAnswers, missingPlaces, plan, SERVICES, summarize, WIZARD_TYPES, wizardType, WizardError,
   type Built, type CustomKind, type Plan, type Service, type Snapper, type WizardAnswers, type WizardTypeId,
@@ -22,8 +23,10 @@ export interface WizardHost {
   closed(): void;
 }
 
-const STEPS = ["Type", "Basics", "Details", "Places", "Story", "Summary"] as const;
-type Step = (typeof STEPS)[number];
+const ALL_STEPS = ["Type", "Questions", "Basics", "Details", "Places", "Story", "Summary"] as const;
+type Step = (typeof ALL_STEPS)[number];
+/** The Questions step is there only once the Author has asked Claude. */
+const steps = (): readonly Step[] => (convo ? ALL_STEPS : ALL_STEPS.filter((s) => s !== "Questions"));
 
 let host: WizardHost | null = null;
 let answers: WizardAnswers = defaultAnswers("pursuit");
@@ -34,6 +37,13 @@ let waitingFor: { place: string } | { actor: number; end: "start" | "end" } | nu
 let layer: L.LayerGroup | null = null;
 let previewTimer: ReturnType<typeof setTimeout> | undefined;
 let building = false;
+/** The conversation with Claude, if the Author asked it. */
+let convo: Conversation | null = null;
+let description = "";
+let asking = false;
+let aiError: string | null = null;
+/** Bumped on every request and on close, so a late reply is ignored. */
+let askId = 0;
 
 export const wizardOpen = () => host !== null;
 
@@ -53,6 +63,11 @@ export function openWizard(h0: WizardHost) {
   touched = false;
   waitingFor = null;
   building = false;
+  convo = null;
+  description = "";
+  asking = false;
+  aiError = null;
+  askId++;
   const map = host.map;
   if (!map.getPane("wizard")) {
     map.createPane("wizard").style.zIndex = "640";
@@ -70,6 +85,7 @@ function close() {
   layer = null;
   h1.map.getContainer().classList.remove("wizard-active", "wizard-waiting");
   host = null;
+  askId++;
   h1.panel.replaceChildren();
   h1.closed();
 }
@@ -109,9 +125,11 @@ const isSet = (p: LatLon) => !!(p.lat || p.lon);
 
 function render() {
   if (!host) return;
+  const STEPS = steps();
   const name: Step = STEPS[step];
   const body: Child[] = [];
   if (name === "Type") body.push(...typeStep());
+  if (name === "Questions") body.push(...questionsStep());
   if (name === "Basics") body.push(...basicsStep());
   if (name === "Details") body.push(...detailsStep());
   if (name === "Places") body.push(...placesStep());
@@ -130,7 +148,9 @@ function render() {
       h("button", { type: "button", class: "secondary", disabled: step === 0, onclick: () => go(step - 1) }, "Back"),
       name === "Summary"
         ? h("button", { type: "button", id: "wizard-build", disabled: building, onclick: build }, building ? "Building…" : "Build it")
-        : h("button", { type: "button", id: "wizard-next", onclick: () => go(step + 1) }, "Next"),
+        : name === "Questions" && !(convo?.reply?.status === "done")
+          ? h("button", { type: "button", id: "wizard-next", disabled: asking || !convo?.reply, onclick: () => void enough() }, "Enough, build it")
+          : h("button", { type: "button", id: "wizard-next", onclick: () => go(step + 1) }, "Next"),
     ),
   );
   schedulePreview();
@@ -142,6 +162,7 @@ function cancel() {
 }
 
 function go(to: number) {
+  const STEPS = steps();
   if (to > step) {
     const problem = problemWith(STEPS[step]);
     if (problem) return host?.toast(problem, true);
@@ -182,6 +203,7 @@ function problemWith(s: Step): string | null {
 function typeStep(): Child[] {
   return [
     h("p", { class: "muted" }, "What kind of Scenario? The wizard asks a few questions, you tap the places on the map, and it builds a draft you can change like any other."),
+    describeBox(),
     h("div", { class: "wizard-types" },
       ...WIZARD_TYPES.map((t) => h("button", {
         type: "button",
@@ -194,7 +216,125 @@ function typeStep(): Child[] {
   ];
 }
 
+// ---- Asking Claude ---------------------------------------------------------------
+
+function describeBox(): Child {
+  const ai = loadAiSettings();
+  if (!ai.key) {
+    return h("p", { class: "wizard-ai muted" }, "Or describe the Scenario in your own words and have Claude ask the questions: add your Anthropic API key under ⚙ Settings first.");
+  }
+  const box = h("textarea", {
+    rows: 4, id: "wizard-describe", value: description,
+    placeholder: "e.g. A stolen car pursuit through town that ends with the driver running into a park, with a helicopter joining halfway. Patrol officers new to ATAK.",
+    oninput: (e: Event) => { description = (e.target as HTMLTextAreaElement).value; },
+  });
+  return h("div", { class: "wizard-ai" },
+    field("Describe it, and Claude will ask what it needs to know", box),
+    h("div", { class: "row" },
+      h("button", { type: "button", id: "wizard-ask", disabled: asking, onclick: () => void startAsking() }, asking ? "Asking Claude…" : "Ask Claude"),
+      convo ? h("button", { type: "button", class: "secondary", onclick: () => go(1) }, "Back to the questions") : null),
+    aiError && !convo ? h("p", { class: "wizard-tap" }, aiError) : null,
+    h("p", { class: "muted small" }, "Or pick a type below and answer the wizard's own questions."),
+  );
+}
+
+async function startAsking() {
+  if (!description.trim()) {
+    host?.toast("Describe the Scenario first: what happens, who's playing and what they should learn.", true);
+    return;
+  }
+  touched = true;
+  await ask(startConversation(description, answers), false, true);
+}
+
+/** Sends the conversation to Claude and shows the reply. */
+async function ask(c: Conversation, wrapUp: boolean, first = false) {
+  const ai = loadAiSettings();
+  if (!ai.key) {
+    host?.toast("Add your Anthropic API key under ⚙ Settings first.", true);
+    return;
+  }
+  const id = ++askId;
+  asking = true;
+  aiError = null;
+  render();
+  try {
+    const next = await nextTurn(c, claudeClient(ai.key), ai.model, { wrapUp });
+    if (id !== askId || !host) return;
+    convo = next;
+    answers = { ...next.answers, places: answers.type === next.answers.type ? answers.places : next.answers.places };
+    asking = false;
+    if (next.reply?.status === "done") {
+      skipped.clear();
+      host.toast("Claude has what it needs. Now tap the places on the map.");
+      step = steps().indexOf("Places");
+      waitingFor = nextWaiting();
+      render();
+      host.panel.querySelector<HTMLElement>(".wizard-body")?.scrollTo(0, 0);
+      return;
+    }
+    if (first) step = steps().indexOf("Questions");
+    render();
+    host.panel.querySelector<HTMLElement>("#wizard-answer")?.focus();
+  } catch (e) {
+    if (id !== askId || !host) return;
+    asking = false;
+    aiError = e instanceof AiError ? e.message : `Something went wrong: ${(e as Error).message}`;
+    if (first) convo = null;
+    render();
+  }
+}
+
+function reply(text: string) {
+  if (!convo || asking) return;
+  void ask(answerAi(convo, text), false);
+}
+
+async function enough() {
+  if (!convo || asking) return;
+  await ask(convo, true);
+}
+
+function questionsStep(): Child[] {
+  if (!convo) return [];
+  const r = convo.reply;
+  const turns = convo.answers.conversation?.turns ?? [];
+  const input = h("textarea", { rows: 2, id: "wizard-answer", placeholder: "Your answer", disabled: asking });
+  const send = () => reply(input.value);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+  const done = r?.status === "done";
+  return [
+    h("details", { class: "wizard-history" },
+      h("summary", {}, turns.length ? `Your description and ${turns.length} answer${turns.length === 1 ? "" : "s"}` : "Your description"),
+      h("p", { class: "muted" }, convo.answers.conversation?.description ?? description),
+      ...turns.map((t) => h("p", {}, h("b", {}, t.question), h("br", {}), t.answer))),
+    done
+      ? h("p", { class: "muted" }, "Claude has filled in the answers. Check them on the next steps, then tap the places on the map.")
+      : r
+        ? h("div", { class: "wizard-question", "aria-live": "polite" },
+            h("p", { class: "q" }, r.question),
+            r.why ? h("p", { class: "muted" }, r.why) : null,
+            h("div", { class: "wizard-choices" },
+              h("button", { type: "button", class: "recommended", disabled: asking, onclick: () => reply(r.recommended) }, h("span", { class: "tag" }, "Recommended"), r.recommended),
+              ...r.choices.filter((c) => c.trim() && c.trim() !== r.recommended.trim()).map((c) => h("button", { type: "button", class: "secondary", disabled: asking, onclick: () => reply(c) }, c))),
+            h("div", { class: "row wizard-reply" }, input, h("button", { type: "button", disabled: asking, onclick: send }, "Send")),
+          )
+        : null,
+    asking ? h("p", { class: "wizard-thinking" }, "Claude is thinking…") : null,
+    aiError ? h("p", { class: "wizard-tap" }, aiError, " ", h("button", { type: "button", class: "secondary small", onclick: () => void ask(convo!, false) }, "Try again")) : null,
+    !done ? h("p", { class: "muted small" }, `Question ${turns.length + 1}. Tap Enough, build it whenever you like: Claude fills in the rest with its recommendations, and you tap the places on the map next.`) : null,
+  ];
+}
+
 function choose(id: WizardTypeId) {
+  if (convo) {
+    // Picking a type by hand leaves the conversation behind.
+    if (!confirm("Pick the type yourself and leave Claude's questions behind?")) return;
+    convo = null;
+    askId++;
+    asking = false;
+    aiError = null;
+  }
   if (id !== answers.type) {
     const keep = { name: answers.name === type().name ? undefined : answers.name, purpose: answers.purpose, placement: answers.placement, chats: answers.chats };
     answers = { ...defaultAnswers(id, answers.service), ...(keep.name ? { name: keep.name } : {}), purpose: keep.purpose, placement: keep.placement, chats: keep.chats };
@@ -305,7 +445,8 @@ function placesStep(): Child[] {
       const done = !!answers.places[p.key];
       const now = !!waitingFor && "place" in waitingFor && waitingFor.place === p.key;
       return h("li", { class: `wizard-place${now ? " now" : ""}${done ? " done" : ""}` },
-        h("span", {}, done ? "✓ " : now ? "→ " : "", p.prompt),
+        h("span", {}, done ? "✓ " : now ? "→ " : "", p.prompt,
+          answers.placeHints?.[p.key] ? h("span", { class: "help" }, `Claude: ${answers.placeHints[p.key]}`) : null),
         h("span", { class: "row end" },
           h("button", { type: "button", class: "secondary small", onclick: () => { skipped.delete(p.key); waitingFor = { place: p.key }; render(); } }, done ? "Move" : "Tap"),
           p.optional && done ? h("button", { type: "button", class: "secondary small", onclick: () => { delete answers.places[p.key]; skipped.add(p.key); waitingFor = nextWaiting(); render(); } }, "Clear") : null,

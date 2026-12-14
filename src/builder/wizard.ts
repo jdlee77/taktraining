@@ -91,6 +91,13 @@ export interface WizardAnswers {
   beatTimes: Record<string, number>;
   /** Chat text the Author changed, by chat key. */
   chatText: Record<string, string>;
+  /** Beat names, and the chat line for a beat, as Claude suggested them (by beat id). */
+  beatNames?: Record<string, string>;
+  beatText?: Record<string, string>;
+  /** What the Author told Claude about a place, by place key, to show when they tap it. */
+  placeHints?: Record<string, string>;
+  /** What the Author told Claude, and Claude's questions with the answers. */
+  conversation?: { description: string; turns: { question: string; answer: string }[] };
   /** Keys of planned items the Author unticked. */
   excluded: string[];
   /** The Custom type's Actors and beat names. */
@@ -329,7 +336,7 @@ export function beatsFor(a: WizardAnswers): { id: string; name: string; at: numb
   }
   return wizardType(a.type).beats
     .filter((b) => !b.needs || a[b.needs])
-    .map((b) => ({ id: b.id, name: b.name, at: a.beatTimes[b.id] ?? Math.round(b.at * a.length) }));
+    .map((b) => ({ id: b.id, name: a.beatNames?.[b.id] || b.name, at: a.beatTimes[b.id] ?? Math.round(b.at * a.length) }));
 }
 
 /** The places still to tap, in order. */
@@ -459,12 +466,16 @@ class Planner {
     this.plan.alerts.push({ key: `alert:${al.id}`, item: al });
   }
 
-  chat(from: DraftActor | undefined, at: number, text: string) {
+  /** A Chat Message. `beat` ties it to a story beat, so text written for that beat replaces the stock text. */
+  chat(from: DraftActor | undefined, at: number, text: string, beat?: string) {
     if (!this.a.chats || !from) return;
     const id = this.id(`chat-${from.callsign}`);
     const key = `chat:${id}`;
-    this.plan.chats.push({ key, item: { id, from: from.id, text: this.a.chatText[key] ?? text, at: round(Math.min(at, this.a.length)) } });
+    const forBeat = beat && !this.usedBeats.has(beat) ? this.a.beatText?.[beat] : undefined;
+    if (beat) this.usedBeats.add(beat);
+    this.plan.chats.push({ key, item: { id, from: from.id, text: this.a.chatText[key] ?? forBeat ?? text, at: round(Math.min(at, this.a.length)) } });
   }
+  private usedBeats = new Set<string>();
 }
 
 /** Lays the Scenario out. Throws WizardError when a place it needs hasn't been tapped. */
@@ -520,13 +531,13 @@ export function plan(a: WizardAnswers): Plan {
       }
       if (P("command")) p.marker(s.command, friendly("UUSO"), ours, P("command"), 0);
       p.shape("Perimeter", "circle", [end], beat("perimeter"), { radius: 300, fill: "#ff3b30" });
-      p.chat(units[0], begin + headStart + 10, `In pursuit of SUSPECT-1, ${onFoot ? "on foot" : "vehicle"} heading ${compass(bearing(start, end))}.`);
+      p.chat(units[0], begin + headStart + 10, `In pursuit of SUSPECT-1, ${onFoot ? "on foot" : "vehicle"} heading ${compass(bearing(start, end))}.`, "begin");
       if (a.air) {
         const air = airOverwatch(end, beat("air"));
-        p.chat(air, beat("air") + 5, "On scene. Eyes on SUSPECT-1.");
+        p.chat(air, beat("air") + 5, "On scene. Eyes on SUSPECT-1.", "air");
       }
-      p.chat(units[0], stop + 10, ending === "crash" ? "Vehicle has crashed. Approaching." : ending === "foot" ? "Suspect out of the vehicle and running." : "Vehicle stopped.");
-      p.chat(units[units.length - 1], beat("perimeter") + 5, "Perimeter set.");
+      p.chat(units[0], stop + 10, ending === "crash" ? "Vehicle has crashed. Approaching." : ending === "foot" ? "Suspect out of the vehicle and running." : "Vehicle stopped.", "stop");
+      p.chat(units[units.length - 1], beat("perimeter") + 5, "Perimeter set.", "perimeter");
       if (units[0]) p.alert(units[0], s.alert, beat("contact"), beat("contact") + 90);
       break;
     }
@@ -560,15 +571,15 @@ export function plan(a: WizardAnswers): Plan {
           ? p.marker("ENEMY", cotType("h", "G", "UCI"), p.side("Opposing", "#f85149"), destination(contact, bearing(start, end) + 30, 150), halt - 20)
           : p.marker("SUSPICIOUS VEHICLE", cotType("u", "G", "EVC"), p.side("Other", "#d29922"), destination(contact, bearing(start, end) + 30, 100), halt - 20);
         void enemy;
-        p.chat(lead, halt + 5, a.service === "military" ? "Contact front. Halting." : "Halting to check a suspicious vehicle.");
+        p.chat(lead, halt + 5, a.service === "military" ? "Contact front. Halting." : "Halting to check a suspicious vehicle.", "halt");
         p.alert(lead, s.alert, beat("contact"), beat("contact") + haltFor);
       }
-      p.chat(lead, depart + 10, "Departing SP.");
+      p.chat(lead, depart + 10, "Departing SP.", "depart");
       if (a.air) {
         const air = airOverwatch(contact ?? lerp(start, end, 0.5), beat("air"));
-        p.chat(air, beat("air") + 5, "On station.");
+        p.chat(air, beat("air") + 5, "On station.", "air");
       }
-      p.chat(lead, arrive + 5, "At RP.");
+      p.chat(lead, arrive + 5, "At RP.", "arrive");
       break;
     }
 
@@ -595,12 +606,12 @@ export function plan(a: WizardAnswers): Plan {
           { appear: Math.max(reported, arriveAt - travel * 1.3), snap: "driving" }));
       }
       p.shape("Perimeter", "circle", [at], perimeter, { radius, fill: "#ff3b30" });
-      p.chat(units[0], first + 5, "On scene.");
-      p.chat(units[0], beat("command") + 5, `${s.command} established.`);
-      p.chat(units[units.length - 1], perimeter + 5, "Perimeter set. All units in position.");
+      p.chat(units[0], first + 5, "On scene.", "first");
+      p.chat(units[0], beat("command") + 5, `${s.command} established.`, "command");
+      p.chat(units[units.length - 1], perimeter + 5, "Perimeter set. All units in position.", "perimeter");
       if (a.air) {
         const air = airOverwatch(at, beat("air"), Math.max(250, radius));
-        p.chat(air, beat("air") + 5, "Overhead.");
+        p.chat(air, beat("air") + 5, "Overhead.", "air");
       }
       if (units[0]) p.alert(units[0], s.alert, beat("contact"), beat("contact") + 90);
       break;
@@ -653,15 +664,15 @@ export function plan(a: WizardAnswers): Plan {
         if (hasSubject) finder = team;
       }
       p.marker(subject, cotType("u", "G", "U"), p.side("Subject", "#d29922"), found, foundAt);
-      p.chat(teams[0], sectors + 5, "Teams in their sectors. Starting the sweep.");
+      p.chat(teams[0], sectors + 5, "Teams in their sectors. Starting the sweep.", "sectors");
       if (a.air) {
         const centre = at(width / 2, height / 2);
         const air = airOverwatch(centre, beat("air"), Math.max(200, Math.min(width, height) / 2));
-        p.chat(air, beat("air") + 5, "Starting the air search.");
+        p.chat(air, beat("air") + 5, "Starting the air search.", "air");
       }
-      p.chat(finder, foundAt + 5, `${subject} found. Conscious and talking.`);
+      p.chat(finder, foundAt + 5, `${subject} found. Conscious and talking.`, "found");
       if (finder) p.alert(finder, s.alert === "in-contact" ? "911" : s.alert, beat("contact"), beat("contact") + 120);
-      p.chat(teams[teams.length - 1], complete + 5, "Search complete. All teams returning to base.");
+      p.chat(teams[teams.length - 1], complete + 5, "Search complete. All teams returning to base.", "complete");
       break;
     }
 
@@ -687,8 +698,8 @@ export function plan(a: WizardAnswers): Plan {
           point(lz, { alt: 0, arrive: land, wait: Math.max(30, handover - land) }),
           point(hospital, { alt: 0, arrive: done }),
         ], { appear: Math.max(0, land - distance(from, lz) / FLY - 60) });
-        p.chat(air, land + 5, "Landed at the LZ.");
-        p.chat(air, handover + 5, "Casualty on board. Lifting.");
+        p.chat(air, land + 5, "Landed at the LZ.", "lz");
+        p.chat(air, handover + 5, "Casualty on board. Lifting.", "handover");
       } else {
         amb.push(point(hospital, { arrive: done }));
       }
@@ -701,9 +712,9 @@ export function plan(a: WizardAnswers): Plan {
           [point(origin), point(destination(cas, dir, 60), { arrive: onscene - 30 })], { appear: reported, snap: "driving" }));
       }
       p.alert(casualty, "911", reported, onscene);
-      p.chat(ambulance, reported + 10, "Responding.");
-      p.chat(ambulance, onscene + 5, "On scene with the casualty.");
-      p.chat(ambulance, done + 5, a.air ? "Casualty handed over to the helicopter." : "At the hospital.");
+      p.chat(ambulance, reported + 10, "Responding.", "reported");
+      p.chat(ambulance, onscene + 5, "On scene with the casualty.", "onscene");
+      p.chat(ambulance, done + 5, a.air ? "Casualty handed over to the helicopter." : "At the hospital.", "hospital");
       void extra;
       break;
     }
@@ -760,14 +771,14 @@ export function plan(a: WizardAnswers): Plan {
           [point(destination(runIn, windFrom, 8000), { alt: 600 }), point(runIn, { alt: 100, arrive: air + 60 }), point(runOut, { alt: 100 }), point(destination(runOut, downwind, 8000), { alt: 600 })],
           { appear: Math.max(0, air + 60 - 8000 / 70), end: "disappear" });
         p.shape("Retardant drop", "line", [runIn, runOut], air + 60 + distance(runIn, runOut) / 70, { color: "#e3342f", side: ours });
-        p.chat(helitack, air + 5, "First water drop on the head.");
+        p.chat(helitack, air + 5, "First water drop on the head.", "air");
         p.chat(tanker, air + 65, "Retardant line going in across the head.");
       }
-      p.chat(engines[0], first + 5, "On scene. Fire is moving fast with the wind.");
-      p.chat(engines[0], beat("command") + 5, "ICP established.");
-      p.chat(crew, spot + 5, "Spot fire across the line, northeast of the head.");
+      p.chat(engines[0], first + 5, "On scene. Fire is moving fast with the wind.", "first");
+      p.chat(engines[0], beat("command") + 5, "ICP established.", "command");
+      p.chat(crew, spot + 5, "Spot fire across the line, northeast of the head.", "spot");
       p.alert(crew, "ring-the-bell", beat("contact"), beat("contact") + 90);
-      p.chat(crew, contained + 5, "Line complete. Fire contained.");
+      p.chat(crew, contained + 5, "Line complete. Fire contained.", "contained");
       break;
     }
 
