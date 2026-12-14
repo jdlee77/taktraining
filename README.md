@@ -76,6 +76,8 @@ On a TAK Client connected to the same server, pan to the Anchor. You should see 
 
 ## The Scenario Builder
 
+**New to the Builder?** Read the step-by-step [user guide](docs/user-guide.md), with screenshots and a reference for writing `scenario.yaml` by hand.
+
 A web app for building Scenarios on a laptop or a tablet. Open `builder.html` from the Builder zip in Chrome, Edge, Safari or Firefox; it needs the internet only for map tiles. Your work is saved as a draft in that browser as you go.
 
 To host it, run `npm run build:pages` and publish `dist/pages/index.html` on any static web host. It's a single file with everything inlined. Drafts stay in each person's own browser. A built copy is kept at `docs/index.html` for GitHub Pages (Settings → Pages → deploy from the branch, folder `/docs`); after changing the Builder, run `npm run build:pages` and copy the result there again.
