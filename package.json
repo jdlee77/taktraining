@@ -17,7 +17,8 @@
     "build:builder": "node scripts/build-builder.mjs",
     "build:iconset": "node scripts/build-iconset.mjs",
     "symbols": "node scripts/gen-symbols.mjs",
-    "build:pages": "node scripts/build-pages.mjs"
+    "build:pages": "node scripts/build-pages.mjs",
+    "screenshots": "node scripts/screenshots.mjs"
   },
   "engines": {
     "node": ">=20"

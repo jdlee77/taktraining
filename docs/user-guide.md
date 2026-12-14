@@ -230,7 +230,7 @@ The draft opens on **Items**. Press ▶ to watch it, then refine it with everyth
 
 ### Let Claude ask the questions (optional)
 
-Instead of picking a type and answering the wizard's own questions, you can describe the Scenario in your own words and have **Claude** ask what it needs to know, one question at a time, the way an experienced exercise planner would. It needs your own Anthropic API key (see [Settings](#19-settings)); without one, the Type step says so and everything else works as before.
+Instead of picking a type and answering the wizard's own questions, you can describe the Scenario in your own words and have **Claude** ask what it needs to know, one question at a time, the way an experienced exercise planner would. It needs your own Anthropic API key (see [Getting an Anthropic API key](#getting-an-anthropic-api-key)); without one, the Type step says so and everything else works as before.
 
 ![Describing the Scenario](user-guide/24-wizard-describe.png)
 
@@ -253,6 +253,25 @@ Good to know:
 - Your description and answers are saved with the Scenario, under the wizard's answers.
 - Picking a type card yourself after asking Claude leaves Claude's questions behind (the wizard asks first).
 - Each question is one request to Anthropic, billed to your API key. If Claude can't be reached, the key is refused, or Claude declines, the wizard says so and you can try again or carry on by hand.
+
+### Getting an Anthropic API key
+
+The Builder talks to Claude with an **Anthropic API key**, a code that starts with `sk-ant-`. You only need one for **Ask Claude**; everything else in the Builder works without it.
+
+1. **Make an Anthropic Console account.** Go to **console.anthropic.com** and sign up or sign in. This account is separate from a claude.ai chat subscription: a Claude Pro or Max plan doesn't include API use, and its sign-in doesn't give you a key.
+2. **Add credit.** Under **Billing**, buy some prepaid credit. The API is pay-as-you-go, and a key doesn't work until the account has credit.
+3. **Set a spend limit (recommended).** Under **Limits**, set a monthly limit, so a forgotten or leaked key can't run up a large bill.
+4. **Create the key.** Under **API Keys**, choose **Create Key** and give it a name you'll recognise, such as *TAK Training Builder*. Copy the key straight away: the Console shows it only once.
+5. **Add it to the Builder.** Click **⚙**. Under **Claude (optional)**, paste the key into **Anthropic API key**, choose a **Model**, and click **Save**. Afterwards only the key's first and last characters are shown, so you can tell which key is saved.
+
+What to expect:
+
+- **Models.** **Claude Sonnet 5.5** (the default) is fast and costs less. **Claude Opus 5.5** is more thorough and costs more.
+- **Cost.** Each question Claude asks is one request. A whole wizard conversation is usually a few cents with Sonnet; the Console's **Usage** page shows exactly what you've spent.
+- **Where the key is kept.** Only in the browser you saved it in: each browser, computer and tablet needs it entered separately, and it isn't in exported zips or drafts. The Builder sends it only to Anthropic, to ask Claude the wizard's questions.
+- **Shared computers.** Anyone who uses that browser profile can use your key. On a shared computer, click **Forget key**, then **Save**, when you're done.
+- **If a key leaks**, delete it under **API Keys** in the Console and create a new one. A deleted key stops working at once.
+- **If the wizard says the key was refused**, check that you pasted all of it, that the account has credit, and that the key hasn't been deleted.
 
 ---
 
@@ -673,7 +692,7 @@ Imported items appear at the playhead, so move the playhead first if they should
 - **Driving / Walking routing service**: the OSRM-compatible service used by **Snap to roads**. Leave these empty to use the public OpenStreetMap services, which are for light use only. Set your own if you snap a lot, or need to snap without reaching the public internet.
 
 - **Claude (optional)**: your **Anthropic API key** and the **Model** the wizard uses to ask questions (see [Let Claude ask the questions](#let-claude-ask-the-questions-optional)):
-  - Get a key at console.anthropic.com. Paste it and tap **Save**. Afterwards only its first and last characters are shown; type a new one to replace it.
+  - Get a key at console.anthropic.com (step by step: [Getting an Anthropic API key](#getting-an-anthropic-api-key)). Paste it and tap **Save**. Afterwards only its first and last characters are shown; type a new one to replace it.
   - **Model**: **Claude Sonnet 5.5** (the default: fast, lower cost) or **Claude Opus 5.5** (more thorough).
   - **Forget key**, then **Save**, removes it.
 
