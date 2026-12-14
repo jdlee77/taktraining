@@ -122,3 +122,13 @@ button.secondary.header-button { margin-left: 10px; width: auto; min-height: 40p
 section.test { margin: 10px; border: 2px solid #e8a33a; border-radius: 10px; background: rgba(232, 163, 58, .08); }
 section.test h2 { color: #e8a33a; }
 section.test p { margin: 0 0 10px; }
+
+/* Open-source licenses */
+dialog.notices { width: min(860px, calc(100% - 24px)); }
+dialog.notices pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; max-height: 62vh; margin: 0; padding: 10px; font-size: .78rem; line-height: 1.35; background: rgba(0, 0, 0, .25); border-radius: 8px; }
+dialog.notices { background: var(--panel, #161b22); color: inherit; border: 1px solid rgba(255, 255, 255, .15); border-radius: 12px; padding: 0; }
+dialog.notices::backdrop { background: rgba(0, 0, 0, .6); }
+dialog.notices .dialog-body { padding: 16px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+dialog.notices pre { align-self: stretch; }
+.about { font-size: .85rem; padding: 8px 16px 12px; margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.about button { width: auto; min-height: 30px; padding: 0 10px; font-size: .85rem; }

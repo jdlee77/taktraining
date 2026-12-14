@@ -10,6 +10,7 @@ import { loadSettings } from "../builder/store.ts";
 import { FALLBACK_TILES, OSM_TILES, serviceForUrl, tilesRefused } from "../tiles.ts";
 import { importZip, listScenarios, removeImported, type LibraryEntry } from "./library.ts";
 import { pendingTestRun, testDataSyncSuffix } from "./test-run.ts";
+import { showNotices } from "../notices-ui.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const bridge = nativeBridge();
@@ -734,3 +735,5 @@ function formatTime(seconds: number) {
   drawPreview(true);
   if (!window.TakNative) log("Running in a browser with a simulated TAK Server (no tablet app detected).");
 })();
+
+document.getElementById("open-notices")?.addEventListener("click", () => void showNotices());

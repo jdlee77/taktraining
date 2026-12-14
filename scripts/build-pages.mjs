@@ -2,11 +2,13 @@
 // and images inlined), for GitHub Pages or any static web host.
 import { build } from "esbuild";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { thirdPartyNotices } from "./notices.mjs";
 
 const out = process.argv[2] ?? "dist/pages";
 mkdirSync(out, { recursive: true });
 
-const js = (await build({
+const result = await build({
+  metafile: true,
   entryPoints: ["src/builder/main.ts"],
   bundle: true,
   minify: true,
@@ -16,7 +18,8 @@ const js = (await build({
   loader: { ".yaml": "text" },
   define: { __IN_APP__: "false" },
   logLevel: "warning",
-})).outputFiles[0].text;
+});
+const js = result.outputFiles[0].text;
 
 const image = (name) => `data:image/png;base64,${readFileSync(`node_modules/leaflet/dist/images/${name}`).toString("base64")}`;
 const leaflet = readFileSync("node_modules/leaflet/dist/leaflet.css", "utf8")
@@ -30,6 +33,9 @@ const swap = (tag, replacement) => {
 };
 swap('<link rel="stylesheet" href="leaflet.css">', `<style>\n${leaflet}\n</style>`);
 swap('<link rel="stylesheet" href="builder.css">', `<style>\n${css}\n</style>`);
+// One file, so the notices go inside it; the Builder's Open-source licenses shows them.
+const notices = thirdPartyNotices([result.metafile]).replace(/<\/(script)/gi, "<\\/$1");
+swap('<script src="builder.js"></script>', `<script type="text/plain" id="third-party-notices">\n${notices}\n</script>\n<script src="builder.js"></script>`);
 // "</script" inside the bundle would end the inline script early.
 swap('<script src="builder.js"></script>', `<script>\n${js.replace(/<\/(script)/gi, "<\\/$1")}\n</script>`);
 

@@ -289,3 +289,7 @@ aside.wizard-open > .tabs, aside.wizard-open > .tab { display: none !important; 
 @keyframes wizard-pulse { 50% { opacity: .45; } }
 .wizard-place .help { display: block; font-size: .82rem; color: var(--muted); }
 p.small { font-size: .84rem; }
+
+/* Open-source licenses */
+dialog.notices { width: min(860px, calc(100% - 24px)); }
+dialog.notices pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; max-height: 62vh; margin: 0; padding: 10px; font-size: .78rem; line-height: 1.35; background: rgba(0, 0, 0, .25); border-radius: 8px; }

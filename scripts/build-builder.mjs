@@ -1,10 +1,12 @@
 // Bundles the Scenario Builder into a static site: open builder.html in a browser.
 import { build } from "esbuild";
-import { cpSync, mkdirSync } from "node:fs";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { NOTICES_FILE, thirdPartyNotices } from "./notices.mjs";
 
 const out = process.argv[2] ?? "dist/builder";
 mkdirSync(out, { recursive: true });
-await build({
+const result = await build({
+  metafile: true,
   entryPoints: ["src/builder/main.ts"],
   bundle: true,
   minify: true,
@@ -16,6 +18,7 @@ await build({
   outfile: `${out}/builder.js`,
   logLevel: "warning",
 });
+writeFileSync(`${out}/${NOTICES_FILE}`, thirdPartyNotices([result.metafile]));
 cpSync("src/builder/index.html", `${out}/builder.html`);
 cpSync("src/builder/builder.css", `${out}/builder.css`);
 cpSync("node_modules/leaflet/dist/leaflet.css", `${out}/leaflet.css`);

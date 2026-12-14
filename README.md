@@ -150,4 +150,4 @@ KML export from the Builder; saved Anchor locations; onboarding for Participants
 
 ## License
 
-[MIT](LICENSE), copyright (c) 2026 Jon Lee. This covers the code, the documentation and the TAK Training iconset's icons. The dependencies have their own licenses, all permissive (MIT, Apache 2.0, BSD and ISC). Map tiles, routing and place search come from outside services with their own terms.
+[MIT](LICENSE), copyright (c) 2026 Jon Lee. This covers the code, the documentation and the TAK Training iconset's icons. The dependencies have their own licenses, all permissive (MIT, Apache 2.0, BSD, ISC and Bouncy Castle's MIT-style license). Their notices ship with every build as `THIRD-PARTY-NOTICES.txt` (generated from what esbuild actually bundles, by `scripts/notices.mjs`), and the Builder (⚙ Settings) and the tablet console show them under **Open-source licenses**. Map tiles, routing and place search come from outside services with their own terms.

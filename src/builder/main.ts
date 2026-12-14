@@ -20,6 +20,7 @@ import { NOT_YET, PUBLIC_SAFETY, searchPublicSafety } from "./public-safety.ts";
 import { colorForType, iconFor, iconImage } from "./icons.ts";
 import { fallbackType, iconAt, ICONS, ICONSET_FILE, iconsetPath, searchIcons, type IconsetIcon } from "../iconset.ts";
 import { makeIconsetZip } from "./iconset-png.ts";
+import { showNotices } from "../notices-ui.ts";
 import { findIssues, type Issue } from "./issues.ts";
 import { addImported, ImportError, readGeoFile, type Imported, type LinesAs } from "./importer.ts";
 import { DEFAULT_ROUTING, RoadError, snapToRoads, type RoadProfile } from "./roads.ts";
@@ -3081,6 +3082,7 @@ function showAiSettings() {
   $("ai-key-saved").textContent = ai.key ? `Saved key: ${maskKey(ai.key)}. Type a new one to replace it.` : "No key saved.";
   $<HTMLButtonElement>("ai-forget").disabled = !ai.key;
 }
+$("open-notices").addEventListener("click", () => void showNotices());
 $("ai-forget").addEventListener("click", () => {
   forgetAiKey = true;
   $<HTMLInputElement>("ai-key").value = "";
