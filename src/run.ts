@@ -1,5 +1,5 @@
 import { buildAlert, buildChat, buildDelete, buildEvent, buildIdentity, buildRoute, buildShape, escape, SHAPE_TYPES } from "./cot.ts";
-import type { DataSync } from "./datasync.ts";
+import type { DataSync, EnsureResult } from "./datasync.ts";
 import { actorStateAt, planPath, rectangleCorners, resolve, type PathPlan } from "./geo.ts";
 import { idOf, untilOf, type Actor, type LatLon, type Scenario, type TimelineEvent } from "./scenario.ts";
 
@@ -321,13 +321,21 @@ export class RunPlayer {
     });
   }
 
+  /** What starting found: a new Data Sync, this device's own, or one it took back. */
+  dataSyncFound: EnsureResult | undefined;
+
+  /** The Data Sync this Run publishes into, if any. */
+  get dataSyncName(): string | undefined {
+    return this.options.dataSync?.name;
+  }
+
   async start(): Promise<void> {
     const s = this.run.scenario;
     const ds = this.options.dataSync;
     if (ds) {
       // Must be the first message on the connection: it tells the TAK Server who is sending.
       this.send(buildIdentity(ds.creatorUid, "TAK Training Presenter", new Date()));
-      await ds.ensure(s.description?.trim() || s.name);
+      this.dataSyncFound = await ds.ensure(s.description?.trim() || s.name);
     }
     this.clock = { started: true, playing: true, base: 0, since: Date.now(), speed: 1 };
     this.tick();

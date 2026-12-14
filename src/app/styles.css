@@ -132,3 +132,21 @@ dialog.notices .dialog-body { padding: 16px; display: flex; flex-direction: colu
 dialog.notices pre { align-self: stretch; }
 .about { font-size: .85rem; padding: 8px 16px 12px; margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .about button { width: auto; min-height: 30px; padding: 0 10px; font-size: .85rem; }
+
+/* Data Syncs on this TAK Server */
+dialog.data-syncs { width: min(760px, calc(100% - 24px)); }
+dialog.data-syncs .dialog-body { align-items: stretch; }
+dialog.data-syncs h2 { margin: 0; }
+dialog.data-syncs input[type="search"] { flex: 1; min-width: 0; }
+dialog.data-syncs label.check { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.data-sync-list { list-style: none; margin: 0; padding: 0; max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.data-sync-list li { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px; }
+.data-sync-list li.mine { border-color: rgba(88, 166, 255, .5); }
+.data-sync-list .data-sync-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.data-sync-list strong { overflow-wrap: anywhere; }
+.data-sync-list .description { font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.data-sync-list .row { flex: 0 0 auto; }
+@media (max-width: 560px) { .data-sync-list li { flex-direction: column; align-items: stretch; } }
+#manage-data-syncs { align-self: flex-start; }
+dialog.data-syncs label.check { flex: 0 0 auto; }
+dialog.data-syncs label.check input { flex: none; width: 20px; height: 20px; min-height: 0; padding: 0; margin: 0; }

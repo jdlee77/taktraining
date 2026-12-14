@@ -144,7 +144,13 @@ After enrollment, the app trusts only the CA your server returned. It doesn't ch
    - Jump forward to a **Cue**. Markers and positions skipped over are applied, so TAK Clients end up as if the Run had played through.
 4. Tap **Reset** when you're done. Everything the Run created disappears from TAK Clients and from the Data Sync.
 
-**Clear** removes everything in the Scenario's Data Sync, for example after the app was closed mid-Run. **Delete** clears the Data Sync and then deletes it from the TAK Server; Participants lose their subscription. If TAK Server refuses something, the log shows its reason. To share a Scenario, zip its folder and use **Import Scenario (.zip)** on the other tablet.
+**Clear** removes everything in the Scenario's Data Sync, for example after the app was closed mid-Run. **Delete** clears the Data Sync and then deletes it from the TAK Server; Participants lose their subscription. If TAK Server refuses something, the log shows its reason.
+
+**Data Syncs on this TAK Server…** lists every Data Sync the Presenter's TAK Server user can see, with who made it, how many items it holds and when it was made:
+
+- **Archive** saves a copy as a mission package (`<name>.zip`), which ATAK (**Import → Local SD**) or the TAK Server can import. It works for any Data Sync, so you can keep a record of a Run or of someone else's Data Sync before it goes.
+- **Delete** removes a Data Sync. One this tablet made is cleared off TAK Clients first, as with **Delete** above. One made by another device or person is only deleted, after you type its name, and only if the TAK Server allows it (by default, any user in its groups may; servers set to `missionDeleteRequiresOwner` allow only its owner or an admin). Its items stay on TAK Clients until they go stale. The TAK Server keeps its own archive of every deleted Data Sync in its file store.
+- The Data Sync of a live Run can't be deleted: **Reset** first. To share a Scenario, zip its folder and use **Import Scenario (.zip)** on the other tablet.
 
 ### Build on the tablet
 
@@ -192,7 +198,7 @@ On a TAK Client connected to the same server, pan to the Anchor. You should see 
 
 Both the app and the command line publish each Run into the Scenario's **Data Sync**. Its name defaults to the Scenario's name in CamelCase with no spaces (`TAKTrainingConvoyDemo` for "Convoy demo"), and you can change it before the Data Sync is created: letters, digits, `-`, `_` and `.` only. Participants subscribe to it in ATAK or CloudTAK, but it's **read-only** for them.
 
-Each Data Sync is owned by the device that created it: the tablet, or the machine running the command line. That device keeps the owner token TAK Server issues, and another device can't publish into the same Data Sync. To switch devices, or after reinstalling the app, delete the Data Sync on the TAK Server (or with **Delete** on the device that created it) and the next Start recreates it. See [ADR-0003](docs/adr/0003-data-syncs-read-only-one-owner-device.md).
+Each Data Sync is owned by the device that created it: the tablet, or the machine running the command line. That device keeps the owner token TAK Server issues, and another device can't publish into the same Data Sync. If the device loses the token, for example because TAK Server answered the create with an error after making the Data Sync, the next **Start**, **Create**, **Clear** or **Delete** gets it back from the TAK Server. That works as long as the device and its TAK Server user are the same. To switch devices, or after reinstalling the app (which gives the tablet a new identity), delete the Data Sync under **Data Syncs on this TAK Server…** or on the TAK Server, or change the Data Sync name, and the next Start creates it again. See [ADR-0003](docs/adr/0003-data-syncs-read-only-one-owner-device.md).
 
 <details>
 <summary>TAK Server details</summary>
@@ -260,7 +266,7 @@ Replace the development key with your organisation's before distributing the app
 **Releasing the app.** The [Release the Presenter app](.github/workflows/release-apk.yml) workflow tests, builds, signs and publishes the APK when you push a version tag:
 
 1. Once: run `scripts/make-release-keystore.sh` on your own computer and add the four secrets it prints under **Settings → Secrets and variables → Actions**. Keep the keystore and its password safe and backed up: every future version must be signed with the same key.
-2. For each release: raise `versionCode` and `versionName` in `android/app/build.gradle.kts`, write the notes in `docs/releases/v<version>.md` (optional), commit, then tag and push: `git tag v0.6.1 && git push origin v0.6.1`. A tag with a suffix, such as `v0.7.0-beta.1`, makes a pre-release.
+2. For each release: raise `versionCode` and `versionName` in `android/app/build.gradle.kts`, write the notes in `docs/releases/v<version>.md` (optional), commit, then tag and push: `git tag v0.6.2 && git push origin v0.6.2`. A tag with a suffix, such as `v0.7.0-beta.1`, makes a pre-release.
 
 The workflow refuses a tag that doesn't match `versionName`. Running it by hand from the Actions tab builds the APK as a workflow artifact without releasing it.
 

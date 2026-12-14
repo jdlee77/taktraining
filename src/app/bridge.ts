@@ -13,6 +13,7 @@ export interface Enrollment {
 }
 
 export interface NativeBridge extends TakApi {
+  download(path: string): Promise<{ status: number; bytes: Uint8Array }>;
   /** Scan a TAK Server enrollment QR code and obtain a certificate with it. */
   scanAndEnroll(): Promise<Enrollment>;
   /** The current enrollment, if any. */
@@ -91,6 +92,10 @@ class AndroidBridge implements NativeBridge {
   saveFile = (name: string, bytes: Uint8Array, mimeType: string) => this.call<string>("saveFile", [name, toBase64(bytes), mimeType]);
   request = (method: string, path: string, jsonBody?: unknown, headers: Record<string, string> = {}) =>
     this.call<TakApiResponse>("request", [method, path, jsonBody === undefined ? null : JSON.stringify(jsonBody), headers]);
+  download = async (path: string) => {
+    const { status, base64 } = await this.call<{ status: number; base64: string }>("download", [path]);
+    return { status, bytes: fromBase64(base64) };
+  };
 }
 
 /**
@@ -101,6 +106,8 @@ class AndroidBridge implements NativeBridge {
 export class MockBridge implements NativeBridge {
   sent: string[] = [];
   dataSyncs = new Map<string, Set<string>>();
+  /** Who created each Data Sync; the mock tablet's own unless a test says otherwise. */
+  creators = new Map<string, string>();
   private enrolled: Enrollment | null = null;
 
   async scanAndEnroll() {
@@ -142,27 +149,58 @@ export class MockBridge implements NativeBridge {
     if (url.pathname === "/Marti/api/groups/all") {
       return { status: 200, body: JSON.stringify({ data: [{ name: "Demo", direction: "OUT" }] }) };
     }
-    const [, name, contents] = /^\/Marti\/api\/missions\/([^/]+)(\/contents)?$/.exec(url.pathname) ?? [];
+    const me = this.enrolled?.clientUid ?? "";
+    if (url.pathname === "/Marti/api/missions" && method === "GET") {
+      const data = [...this.dataSyncs].map(([name, items]) => ({
+        name,
+        description: "",
+        creatorUid: this.creators.get(name) ?? me,
+        createTime: new Date().toISOString(),
+        uids: [...items].map((data) => ({ data })),
+      }));
+      return { status: 200, body: JSON.stringify({ data }) };
+    }
+    const [, name, contents] = /^\/Marti\/api\/missions\/([^/]+)(\/contents|\/subscription)?$/.exec(url.pathname) ?? [];
     const key = decodeURIComponent(name ?? "");
     const ds = this.dataSyncs.get(key);
     if (!contents && method === "GET") {
       if (!ds) return { status: 404, body: "" };
       const uids = [...ds].map((uid) => ({ data: uid, details: { type: "a-f-G-U-C" } }));
-      return { status: 200, body: JSON.stringify({ data: [{ name: key, uids }] }) };
+      return { status: 200, body: JSON.stringify({ data: [{ name: key, creatorUid: this.creators.get(key) ?? me, uids }] }) };
     }
     if (!contents && method === "PUT") {
       this.dataSyncs.set(key, new Set());
+      this.creators.set(key, me);
       return { status: 201, body: JSON.stringify({ data: [{ name: key, token: "mock-owner-token" }] }) };
     }
     if (!ds) return { status: 404, body: "" };
+    if (contents === "/subscription") {
+      if ((this.creators.get(key) ?? me) !== url.searchParams.get("uid")) return { status: 404, body: "" };
+      return { status: 200, body: JSON.stringify({ data: { token: "mock-owner-token", role: { type: "MISSION_OWNER" } } }) };
+    }
     if (!contents && method === "DELETE") {
       this.dataSyncs.delete(key);
+      this.creators.delete(key);
       return { status: 200, body: "" };
     }
     if (method === "PUT") (jsonBody as { uids: string[] }).uids.forEach((u) => ds.add(u));
     if (method === "DELETE") ds.delete(url.searchParams.get("uid")!);
     return { status: 200, body: "" };
   }
+
+  async download(path: string) {
+    const name = decodeURIComponent(/^\/Marti\/api\/missions\/([^/]+)\/archive$/.exec(path)?.[1] ?? "");
+    const ds = this.dataSyncs.get(name);
+    if (!ds) return { status: 404, bytes: new Uint8Array() };
+    return { status: 200, bytes: new TextEncoder().encode(`PK stand-in archive of ${name}: ${[...ds].join(", ")}`) };
+  }
+}
+
+function fromBase64(text: string): Uint8Array {
+  const raw = atob(text);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
 }
 
 function toBase64(bytes: Uint8Array): string {

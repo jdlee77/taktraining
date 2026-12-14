@@ -1,5 +1,6 @@
 package org.taktraining.presenter
 
+import android.util.Base64
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.URL
@@ -96,6 +97,21 @@ class TakServer(private val certs: CertStore, private val onDisconnected: (Strin
         val stream = if (status >= 400) conn.errorStream else conn.inputStream
         val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
         return JSONObject().put("status", status).put("body", body)
+    }
+
+    /** A GET whose answer is a file (such as a Data Sync archive), returned as base64. */
+    fun download(path: String): JSONObject {
+        require(path.startsWith("/Marti/")) { "only TAK Server API paths are allowed" }
+        val conn = URL("https://${host()}:$API_PORT$path").openConnection() as HttpsURLConnection
+        conn.sslSocketFactory = certs.sslContext().socketFactory
+        conn.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 120_000
+        conn.requestMethod = "GET"
+        val status = conn.responseCode
+        val stream = if (status >= 400) conn.errorStream else conn.inputStream
+        val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+        return JSONObject().put("status", status).put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP))
     }
 
     companion object {

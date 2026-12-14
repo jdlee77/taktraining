@@ -51,4 +51,18 @@ export class NodeTakApi implements TakApi {
       req.end(body);
     });
   }
+
+  download(path: string): Promise<{ status: number; bytes: Uint8Array }> {
+    const url = new URL(path, this.baseUrl);
+    const lib = url.protocol === "https:" ? https : http;
+    return new Promise((resolve, reject) => {
+      const req = lib.request(url, { method: "GET", agent: this.agent }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (d: Buffer) => chunks.push(d));
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, bytes: new Uint8Array(Buffer.concat(chunks)) }));
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  }
 }

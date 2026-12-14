@@ -20,6 +20,7 @@ export interface ClearResult {
  * accepts the deletes addressed to the Data Sync as coming from its owner.
  */
 export async function clearDataSync(ds: DataSync, send: Send, now = () => new Date()): Promise<ClearResult> {
+  if (!ds.ownedHere) await ds.reclaim().catch(() => false);
   send(buildIdentity(ds.creatorUid, "TAK Training Presenter", now()));
   const items = await ds.contents();
 
@@ -56,8 +57,9 @@ export async function deleteDataSync(
   send: Send,
   now = () => new Date(),
 ): Promise<ClearResult & { deleted: boolean }> {
-  // Only the device that created it can delete it: find that out before clearing anything.
-  if (!ds.ownedHere) return { cleared: [], failed: [], deleted: await ds.delete() };
+  // Only the device that created it can clear and delete it: find that out (getting its
+  // owner token back if this device lost it) before clearing anything.
+  if (!ds.ownedHere && !(await ds.reclaim().catch(() => false))) return { cleared: [], failed: [], deleted: await ds.delete() };
   const result = await clearDataSync(ds, send, now);
   const deleted = await ds.delete();
   for (const { item } of result.failed) send(buildDelete(item.uid, item.type ?? UNKNOWN_TYPE, now()));

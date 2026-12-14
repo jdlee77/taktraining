@@ -48,6 +48,18 @@ describe("Clear", () => {
     api.close();
   });
 
+  it("Delete takes back a Data Sync this tablet created but lost the token for, and clears it too", async () => {
+    const api = await fakeTakApi();
+    const first = new DataSync("TAKTrainingX", new NodeTakApi(api.url), "tablet-1", new MemoryTokens());
+    await first.ensure("d");
+    await first.add(["left.over.1"]);
+    const ds = new DataSync("TAKTrainingX", new NodeTakApi(api.url), "tablet-1", new MemoryTokens());
+    const result = await deleteDataSync(ds, () => {});
+    expect(result).toMatchObject({ deleted: true, failed: [] });
+    expect(result.cleared.map((i) => i.uid)).toEqual(["left.over.1"]);
+    api.close();
+  });
+
   it("does nothing if the Data Sync doesn't exist", async () => {
     const api = await fakeTakApi();
     const sent: string[] = [];

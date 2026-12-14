@@ -17,6 +17,8 @@ export interface TakApi {
     jsonBody?: unknown,
     headers?: Record<string, string>,
   ): Promise<TakApiResponse>;
+  /** A GET whose answer is a file, such as a Data Sync archive. */
+  download?(path: string): Promise<{ status: number; bytes: Uint8Array }>;
 }
 
 /**
@@ -42,6 +44,20 @@ export interface DataSyncItem {
   type?: string;
   callsign?: string;
 }
+
+/** A Data Sync as TAK Server lists it. */
+export interface DataSyncInfo {
+  name: string;
+  description: string;
+  /** The client uid of the device that created it. */
+  creatorUid: string;
+  /** When it was created (ms since 1970), if TAK Server said. */
+  created?: number;
+  items: number;
+}
+
+/** What `ensure` found: a new Data Sync, this device's existing one, or one whose owner token it had to get back. */
+export type EnsureResult = "created" | "existing" | "reclaimed";
 
 export class TakApiError extends Error {
   constructor(
@@ -105,21 +121,19 @@ export class DataSync {
   }
 
   /**
-   * Create the Data Sync unless it already exists. Returns true if it was created.
+   * Create the Data Sync unless it already exists. If it exists and this device created
+   * it but lost its owner token (such as after a create TAK Server answered with an
+   * error), the token is fetched again.
+   *
    * No groups are named: TAK Server then creates it in the platform user's own groups
    * (unless that user is in __ANON__), so Participants sharing a group with it can find it.
    */
-  async ensure(description: string): Promise<boolean> {
+  async ensure(description: string): Promise<EnsureResult> {
     const existing = await this.api.request("GET", this.base);
     if (existing.status === 200) {
-      if (!this.tokens.get(this.name)) {
-        throw new TakApiError(
-          `The Data Sync "${this.name}" already exists but wasn't created by this device, so it can't publish into it. ` +
-            "Delete that Data Sync on the TAK Server (or use the device that created it), then start again.",
-          403,
-        );
-      }
-      return false;
+      if (this.tokens.get(this.name)) return "existing";
+      if (await this.reclaim()) return "reclaimed";
+      throw new TakApiError(this.notOursMessage(creatorOf(existing.body)), 403);
     }
     if (existing.status !== 404) this.fail("look up", existing);
 
@@ -131,35 +145,62 @@ export class DataSync {
       defaultRole: "MISSION_READONLY_SUBSCRIBER",
     });
     const created = await this.api.request("PUT", `${this.base}?${query}`);
-    if (created.status < 200 || created.status >= 300) this.fail("create", created);
-
-    let token: string | undefined;
-    try {
-      token = JSON.parse(created.body).data?.[0]?.token;
-    } catch {
-      // handled below
+    // TAK Server answers 500 if the new Data Sync's id reads back as 0, even though it was
+    // created and the answer still carries the owner token (MissionApi.doInternalCreateMission).
+    const token = tokenIn(created.body);
+    if (token) {
+      this.tokens.set(this.name, token);
+      return "created";
     }
-    if (!token) throw new TakApiError(`The TAK Server created "${this.name}" but didn't return its owner token.`, created.status);
-    this.tokens.set(this.name, token);
+    if (created.status >= 200 && created.status < 300)
+      throw new TakApiError(`The TAK Server created "${this.name}" but didn't return its owner token.`, created.status);
+    // A create that failed part-way can still leave the Data Sync behind, owned by this device.
+    if (await this.reclaim()) return "created";
+    this.fail("create", created);
+  }
+
+  /**
+   * Get this device's owner token back from the TAK Server, if this device (its client
+   * uid, with the same TAK Server user) created the Data Sync. This only reads: TAK Server
+   * keeps the creator's owner subscription, token included. Returns true if it worked.
+   */
+  async reclaim(): Promise<boolean> {
+    const query = new URLSearchParams({ uid: this.creatorUid });
+    const res = await this.api.request("GET", `${this.base}/subscription?${query}`);
+    if (res.status !== 200) return false;
+    let data: { token?: string; role?: { type?: string } } | undefined;
+    try {
+      data = JSON.parse(res.body).data;
+    } catch {
+      return false;
+    }
+    if (!data?.token || data.role?.type !== "MISSION_OWNER") return false;
+    this.tokens.set(this.name, data.token);
     return true;
   }
 
-  /** True if this device created the Data Sync (and so can change or delete it). */
+  /** True if this device holds the owner token (and so can change or delete it). */
   get ownedHere(): boolean {
     return !!this.tokens.get(this.name);
   }
 
-  /** Delete the Data Sync from the TAK Server. Returns false if it didn't exist. */
-  async delete(): Promise<boolean> {
+  /**
+   * Delete the Data Sync from the TAK Server. Returns false if it didn't exist.
+   * Without `notOwned`, it refuses one this device didn't create. With it, TAK Server
+   * decides: by default it lets any user with write access in the Data Sync's groups
+   * delete it. TAK Server keeps an archive of each deleted Data Sync in its Enterprise Sync.
+   */
+  async delete({ notOwned = false } = {}): Promise<boolean> {
     if (!this.ownedHere) {
       const res = await this.api.request("GET", this.base);
       if (res.status === 404) return false;
-      if (res.status === 200)
+      if (res.status !== 200) this.fail("delete", res);
+      if (!notOwned && !(await this.reclaim()))
         throw new TakApiError(
-          `The Data Sync "${this.name}" wasn't created by this device, so it can't delete it. Delete it on the TAK Server (Data Sync / Mission Manager) instead.`,
+          `The Data Sync "${this.name}" wasn't created by this device, so it won't delete it here. ` +
+            "Use Data Syncs on this TAK Server to delete it anyway, or delete it on the TAK Server (Data Sync / Mission Manager).",
           403,
         );
-      this.fail("delete", res);
     }
     const query = new URLSearchParams({ creatorUid: this.creatorUid, deepDelete: "false" });
     const res = await this.api.request("DELETE", `${this.base}?${query}`, undefined, this.ownerHeaders());
@@ -170,6 +211,18 @@ export class DataSync {
     if (res.status < 200 || res.status >= 300) this.fail("delete", res);
     this.tokens.delete(this.name);
     return true;
+  }
+
+  /**
+   * The Data Sync as a TAK mission package (.zip): its items and files, which TAK Clients
+   * and TAK Server can import. Anyone who can see the Data Sync can archive it.
+   */
+  async archive(): Promise<Uint8Array> {
+    if (!this.api.download) throw new TakApiError("This device can't download archives.", 0);
+    const res = await this.api.download(`${this.base}/archive`);
+    if (res.status === 404) throw new TakApiError(`The Data Sync "${this.name}" isn't on the TAK Server.`, 404);
+    if (res.status !== 200) this.fail("archive", { status: res.status, body: new TextDecoder().decode(res.bytes) });
+    return res.bytes;
   }
 
   private ownerHeaders(): Record<string, string> {
@@ -204,6 +257,17 @@ export class DataSync {
     if (res.status !== 404 && (res.status < 200 || res.status >= 300)) this.fail("remove items from", res);
   }
 
+  private notOursMessage(creator: string | undefined): string {
+    const sameUid = creator === this.creatorUid;
+    return (
+      `The Data Sync "${this.name}" already exists but ` +
+      (sameUid
+        ? "this device couldn't get its owner token back (it was probably created under another TAK Server user), so it can't publish into it. "
+        : `wasn't created by this device${creator ? ` (it was created by ${creator})` : ""}, so it can't publish into it. `) +
+      "Change the Data Sync name, or delete it under Data Syncs on this TAK Server (or on the TAK Server itself), then start again."
+    );
+  }
+
   private fail(action: string, res: TakApiResponse): never {
     let reason = "";
     try {
@@ -216,10 +280,57 @@ export class DataSync {
       res.status === 401 || res.status === 403
         ? " Check the Presenter user's groups on the TAK Server: it needs at least one group, and if the server limits " +
           "who can create Data Syncs (missionCreateGroupsRegex), one of its groups must match."
-        : "";
+        : res.status >= 500
+          ? " The TAK Server's own log (takserver-api.log) says why."
+          : "";
     throw new TakApiError(
       `Couldn't ${action} the Data Sync "${this.name}" (HTTP ${res.status}${reason ? `: ${reason}` : ""}).${hint}`,
       res.status,
     );
   }
+}
+
+/** The owner token in TAK Server's answer to creating a Data Sync, if there is one. */
+function tokenIn(body: string): string | undefined {
+  try {
+    const token = JSON.parse(body).data?.[0]?.token;
+    return typeof token === "string" && token ? token : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function creatorOf(body: string): string | undefined {
+  try {
+    const uid = JSON.parse(body).data?.[0]?.creatorUid;
+    return typeof uid === "string" && uid ? uid : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Every Data Sync this TAK Server user can see, newest first. */
+export async function listDataSyncs(api: TakApi): Promise<DataSyncInfo[]> {
+  const res = await api.request("GET", "/Marti/api/missions");
+  if (res.status !== 200) throw new TakApiError(`Couldn't list the TAK Server's Data Syncs (HTTP ${res.status}).`, res.status);
+  type Listed = { name?: string; description?: string; creatorUid?: string; createTime?: string; uids?: unknown[] };
+  let data: Listed[] = [];
+  try {
+    data = JSON.parse(res.body).data ?? [];
+  } catch {
+    throw new TakApiError("The TAK Server's list of Data Syncs couldn't be read.", res.status);
+  }
+  return data
+    .filter((m): m is Listed & { name: string } => typeof m?.name === "string" && m.name.length > 0)
+    .map((m) => {
+      const created = m.createTime ? Date.parse(m.createTime) : NaN;
+      return {
+        name: m.name,
+        description: m.description ?? "",
+        creatorUid: m.creatorUid ?? "",
+        ...(Number.isFinite(created) ? { created } : {}),
+        items: Array.isArray(m.uids) ? m.uids.length : 0,
+      };
+    })
+    .sort((a, b) => (b.created ?? 0) - (a.created ?? 0) || a.name.localeCompare(b.name));
 }

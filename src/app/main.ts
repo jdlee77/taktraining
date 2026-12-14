@@ -9,6 +9,7 @@ import { nativeBridge, type Enrollment } from "./bridge.ts";
 import { loadSettings } from "../builder/store.ts";
 import { FALLBACK_TILES, OSM_TILES, serviceForUrl, tilesRefused } from "../tiles.ts";
 import { importZip, listScenarios, removeImported, type LibraryEntry } from "./library.ts";
+import { openDataSyncs } from "./data-syncs-ui.ts";
 import { pendingTestRun, testDataSyncSuffix } from "./test-run.ts";
 import { showNotices } from "../notices-ui.ts";
 
@@ -336,6 +337,7 @@ $("start").addEventListener("click", () =>
       );
       await player.start();
       state.player = player;
+      if (player.dataSyncFound === "reclaimed") log(`This tablet had created the Data Sync "${dataSync.name}" earlier but lost its owner token; it has taken it back.`);
       log(`${testRun ? "Test Run" : "Run"} ${player.run.id} of "${scenario.name}" started in Data Sync "${dataSync.name}".`);
       renderLibrary();
     } catch (err) {
@@ -522,8 +524,9 @@ $("create-data-sync").addEventListener("click", () =>
     if (!scenario || !state.enrollment) return;
     const ds = dataSyncFor(scenario, state.enrollment);
     try {
-      const created = await ds.ensure(scenario.description?.trim() || scenario.name);
-      log(`Data Sync "${ds.name}" ${created ? "created" : "is already set up"}. Participants can subscribe to it now.`);
+      const result = await ds.ensure(scenario.description?.trim() || scenario.name);
+      const what = { created: "created", existing: "is already set up", reclaimed: "was already on the TAK Server; this tablet created it and has taken it back" }[result];
+      log(`Data Sync "${ds.name}" ${what}. Participants can subscribe to it now.`);
     } catch (err) {
       log((err as Error).message, true);
     }
@@ -580,6 +583,20 @@ $("delete-data-sync").addEventListener("click", () =>
     }
   }),
 );
+
+// Every Data Sync on the TAK Server: archive or delete any of them.
+$("manage-data-syncs").addEventListener("click", () => {
+  const enrollment = state.enrollment;
+  if (!enrollment) return;
+  openDataSyncs({
+    bridge,
+    enrollment,
+    tokens: tokensFor(enrollment.host),
+    liveDataSync: () => state.player?.dataSyncName,
+    log,
+    changed: update,
+  });
+});
 
 /** Data Sync owner tokens, kept per TAK Server on this tablet. */
 function tokensFor(host: string): DataSyncTokens {
@@ -691,6 +708,9 @@ function update() {
   else dsNote.textContent = "Participants subscribe to this Data Sync to see the Run. You can change the name until the Data Sync is created.";
 
   const dsMissing = !e ? "Set up the TAK Server first." : !s ? "Choose a Scenario." : nameProblem ? "Fix the Data Sync name first." : "";
+  const manage = $("manage-data-syncs") as HTMLButtonElement;
+  manage.disabled = !e || state.busy;
+  manage.title = e ? "" : "Set up the TAK Server first.";
   for (const id of ["create-data-sync", "clear-data-sync", "delete-data-sync"]) {
     const button = $(id) as HTMLButtonElement;
     button.disabled = running || state.busy || !!dsMissing;

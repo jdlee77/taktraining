@@ -71,6 +71,7 @@ class TakBridge(
                 val headers = args.optJSONObject(3)?.let { h -> h.keys().asSequence().associateWith { h.getString(it) } } ?: emptyMap()
                 server.request(args.getString(0), args.getString(1), if (args.isNull(2)) null else args.getString(2), headers).toString()
             }
+            "download" -> run(id) { server.download(args.getString(0)).toString() }
             else -> settle(id, false, JSONObject.quote("unknown method $method"))
         }
     }
