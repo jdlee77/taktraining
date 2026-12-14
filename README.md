@@ -270,7 +270,7 @@ Replace the development key with your organisation's before distributing the app
 **Releasing the app.** The [Release the Presenter app](.github/workflows/release-apk.yml) workflow tests, builds, signs and publishes the APK when you push a version tag:
 
 1. Once: run `scripts/make-release-keystore.sh` on your own computer and add the four secrets it prints under **Settings → Secrets and variables → Actions**. Keep the keystore and its password safe and backed up: every future version must be signed with the same key.
-2. For each release: raise `versionCode` and `versionName` in `android/app/build.gradle.kts`, write the notes in `docs/releases/v<version>.md` (optional), commit, then tag and push: `git tag v0.7.0 && git push origin v0.7.0`. A tag with a suffix, such as `v0.7.0-beta.1`, makes a pre-release.
+2. For each release: raise `versionCode` and `versionName` in `android/app/build.gradle.kts`, write the notes in `docs/releases/v<version>.md` (optional), commit, then tag and push: `git tag v0.7.1 && git push origin v0.7.1`. A tag with a suffix, such as `v0.7.0-beta.1`, makes a pre-release.
 
 The workflow refuses a tag that doesn't match `versionName`. Running it by hand from the Actions tab builds the APK as a workflow artifact without releasing it.
 
