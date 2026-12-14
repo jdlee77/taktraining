@@ -115,7 +115,7 @@ The key stays in that browser only and is sent only to Anthropic; use is billed 
 
 ### Set up
 
-1. **Install** `taktraining-presenter.apk` from the [Releases page](https://github.com/jdlee77/taktraining/releases) on the tablet (Android 8.0 or later). Allow installing from this source when Android asks. To build it yourself, see [Development](#development).
+1. **Install** the Presenter app's APK from the [Releases page](https://github.com/jdlee77/taktraining/releases) on the tablet (Android 8.0 or later). Allow installing from this source when Android asks. To build it yourself, see [Development](#development).
 2. **Create a user** for the app on your TAK Server (for example `presenter`) and generate an enrollment QR code for it.
    > **Put that user in the same groups as your Participants, and not in `__ANON__`.** TAK Server creates each Data Sync in the Presenter user's groups, so only Participants in at least one of those groups can find it. If your server limits who can create Data Syncs (`missionCreateGroupsRegex` in CoreConfig), one of the user's groups must match it.
 3. **Enroll**: in the app, tap **Scan enrollment QR**. The app creates a key in the tablet's keystore, sends a signing request to the server, and keeps the signed certificate and the server's CA.
@@ -252,6 +252,13 @@ npm run build:apk              # → android/app/build/outputs/apk/release/app-r
 ```
 
 Replace the development key with your organisation's before distributing the app; tablets won't update an app signed with a different key. The app is a WebView around the console in `src/app` (the same engine as the command line) and the Builder in `src/builder`. The native code in `android/` handles QR enrollment, keeps the certificate in Android's keystore, and makes the TLS connections. See [ADR-0002](docs/adr/0002-presenter-app-is-standalone-android.md).
+
+**Releasing the app.** The [Release the Presenter app](.github/workflows/release-apk.yml) workflow tests, builds, signs and publishes the APK when you push a version tag:
+
+1. Once: run `scripts/make-release-keystore.sh` on your own computer and add the four secrets it prints under **Settings → Secrets and variables → Actions**. Keep the keystore and its password safe and backed up: every future version must be signed with the same key.
+2. For each release: raise `versionCode` and `versionName` in `android/app/build.gradle.kts`, write the notes in `docs/releases/v<version>.md` (optional), commit, then tag and push: `git tag v0.6.1 && git push origin v0.6.1`. A tag with a suffix, such as `v0.7.0-beta.1`, makes a pre-release.
+
+The workflow refuses a tag that doesn't match `versionName`. Running it by hand from the Actions tab builds the APK as a workflow artifact without releasing it.
 
 **GitHub Pages.** A built copy of the Builder is kept at `docs/index.html`, live at https://jdlee77.github.io/taktraining/. The `index.html` at the repository root forwards visitors to it, so Pages works whether it deploys the branch's root or its `/docs` folder. After changing the Builder, run `npm run build:pages` and copy `dist/pages/index.html` to `docs/index.html`. To host it elsewhere, publish that one file on any static web host; drafts stay in each person's own browser.
 

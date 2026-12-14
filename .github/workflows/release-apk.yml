@@ -1,0 +1,149 @@
+# Builds the Presenter app and publishes it as a GitHub release.
+#
+# Push a tag named after the app's versionName (android/app/build.gradle.kts):
+#   git tag v0.6.1 && git push origin v0.6.1
+# A tag with a suffix, such as v0.7.0-beta.1, makes a pre-release.
+# Release notes come from docs/releases/<tag>.md (or <tag without suffix>.md) if there is
+# one, otherwise from GitHub's list of changes.
+#
+# Running it by hand (Actions → Release the Presenter app → Run workflow) builds and checks
+# the APK and keeps it as a workflow artifact, without making a release.
+#
+# Needs these repository secrets (Settings → Secrets and variables → Actions); make them
+# with scripts/make-release-keystore.sh:
+#   ANDROID_KEYSTORE_BASE64   the release keystore (PKCS12), base64-encoded
+#   ANDROID_KEYSTORE_PASSWORD its password
+#   ANDROID_KEY_ALIAS         the key's alias
+#   ANDROID_KEY_PASSWORD      the key's password
+name: Release the Presenter app
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BUILD_TOOLS: "36.0.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check and test
+        run: |
+          npm run typecheck
+          npm test
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;${{ env.BUILD_TOOLS }}"
+
+      - name: Read the app's version
+        id: version
+        run: |
+          name=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' android/app/build.gradle.kts)
+          code=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' android/app/build.gradle.kts)
+          [ -n "$name" ] && [ -n "$code" ] || { echo "::error::Couldn't read versionName and versionCode from android/app/build.gradle.kts"; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "App version $name ($code)"
+
+      - name: Check the tag matches the app's version
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          case "$TAG" in
+            "v$VERSION"|"v$VERSION"-*) echo "Tag $TAG matches versionName $VERSION" ;;
+            *) echo "::error::Tag $TAG doesn't match versionName $VERSION in android/app/build.gradle.kts. Update versionName (and versionCode), commit, and tag that commit."; exit 1 ;;
+          esac
+
+      - name: Set up release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::The release signing secrets aren't set. Run scripts/make-release-keystore.sh and add its four values under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          {
+            echo "storeFile=$RUNNER_TEMP/release.keystore"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/signing.properties
+
+      - name: Build the APK
+        run: |
+          npm run build:web
+          cd android && ./gradlew --no-daemon assembleRelease
+
+      - name: Check the signature
+        id: apk
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          apk="taktraining-presenter-$VERSION.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --print-certs "$apk" | grep -v "^WARNING"
+          sha256sum "$apk" | tee "$apk.sha256"
+          echo "file=$apk" >> "$GITHUB_OUTPUT"
+
+      - name: Remove the signing key from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore" android/signing.properties
+
+      - name: Keep the APK as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.file }}
+          path: |
+            ${{ steps.apk.outputs.file }}
+            ${{ steps.apk.outputs.file }}.sha256
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.name }}
+          APK: ${{ steps.apk.outputs.file }}
+        run: |
+          args=(--title "TAK Training Presenter ${TAG#v}" --verify-tag)
+          if [ -f "docs/releases/$TAG.md" ]; then args+=(--notes-file "docs/releases/$TAG.md")
+          elif [ -f "docs/releases/v$VERSION.md" ]; then args+=(--notes-file "docs/releases/v$VERSION.md")
+          else args+=(--generate-notes); fi
+          case "$TAG" in *-*) args+=(--prerelease) ;; esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" "$APK.sha256" --clobber
+          else
+            gh release create "$TAG" "$APK" "$APK.sha256" "${args[@]}"
+          fi
