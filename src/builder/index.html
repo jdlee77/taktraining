@@ -39,6 +39,8 @@
         <button role="tab" data-tab="selected" aria-selected="false">Selected</button>
       </nav>
 
+      <div id="wizard-panel" class="wizard" hidden></div>
+
       <div id="tab-scenario" class="tab">
         <section>
           <label class="field">Description<textarea id="description" rows="3" placeholder="What Participants will see happen"></textarea></label>
@@ -106,6 +108,15 @@
     <div id="map-wrap">
       <div id="map"></div>
       <div id="draw-overlay" hidden></div>
+      <div id="start-card" class="start-card" hidden>
+        <h2>Start a Scenario</h2>
+        <p class="muted">Answer a few questions and tap the places on the map, and the wizard builds a draft for you. Or build it yourself.</p>
+        <div class="row">
+          <button id="start-wizard" type="button">Wizard</button>
+          <button id="start-actor" type="button" class="secondary">Add an Actor</button>
+          <button id="start-sample" type="button" class="secondary">Open the sample</button>
+        </div>
+      </div>
       <div class="map-tools" role="toolbar" aria-label="Map tools">
         <button data-tool="select" class="secondary" title="Select and drag">Select</button>
         <button data-tool="draw" class="secondary" title="Draw the selected Path, Route or Shape with a finger, stylus or mouse. Two fingers pan and zoom.">Draw</button>
@@ -163,7 +174,8 @@
       <p class="muted">Drafts are kept in this browser. Export a zip to keep or share a Scenario.</p>
       <ul id="draft-list" class="plain"></ul>
       <div class="row">
-        <button id="new-draft" value="new">New Scenario</button>
+        <button id="wizard-draft" value="wizard">Wizard</button>
+        <button id="new-draft" value="new" class="secondary">New Scenario</button>
         <button id="sample-draft" value="sample" class="secondary">Open the sample</button>
         <button value="cancel" class="secondary">Close</button>
       </div>

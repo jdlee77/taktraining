@@ -18,6 +18,7 @@ import {
   type TeamColor,
   type TeamRole,
 } from "../scenario.ts";
+import type { WizardAnswers } from "./wizard.ts";
 
 export interface DraftOrbit {
   /** Metres. */
@@ -143,6 +144,11 @@ export interface Draft {
   chats: DraftChat[];
   cues: DraftCue[];
   sides: Side[];
+  /**
+   * The wizard's answers, if the wizard made this draft, and the Paths and Routes it
+   * couldn't snap to roads. Kept in the Scenario's `builder` section.
+   */
+  wizard?: { answers: WizardAnswers; unsnapped?: string[] };
   /** When the draft was last changed (ms since 1970). */
   updated: number;
 }
@@ -214,6 +220,7 @@ export function toScenarioObject(d: Draft, { forPreview = false } = {}): Record<
   if (Object.keys(routePaths).length) builder.routePaths = routePaths;
   const snapped = [...d.actors, ...d.routes].filter((x) => x.snapped).map((x) => x.id);
   if (snapped.length) builder.snapped = snapped;
+  if (d.wizard) builder.wizard = JSON.parse(JSON.stringify(d.wizard));
 
   // Write the oldest format that holds everything, so older Presenter apps can still play it.
   const needs4 = d.routes.length + d.shapes.length + d.alerts.length + d.chats.length > 0;
@@ -323,7 +330,7 @@ export function toYaml(d: Draft): string {
  * Anchor if it has one, otherwise around `fallbackAnchor` (such as the map's centre).
  */
 export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
-  const b = (s.builder ?? {}) as { anchor?: LatLon; sides?: Side[]; members?: Record<string, string>; routePaths?: Record<string, string>; snapped?: string[] };
+  const b = (s.builder ?? {}) as { anchor?: LatLon; sides?: Side[]; members?: Record<string, string>; routePaths?: Record<string, string>; snapped?: string[]; wizard?: Draft["wizard"] };
   const routePaths = b.routePaths ?? {};
   const snapped = new Set(Array.isArray(b.snapped) ? b.snapped : []);
   const snappedField = (id: string) => (snapped.has(id) ? { snapped: true } : {});
@@ -426,6 +433,7 @@ export function fromScenario(s: Scenario, fallbackAnchor: LatLon): Draft {
     chats: s.timeline.flatMap((e) => ("chat" in e ? [{ id: e.chat.id, from: e.chat.from, text: e.chat.text, at: e.at }] : [])),
     cues: s.cues.map((c) => ({ id: randomId(), name: c.name, at: c.at })),
     sides,
+    ...(b.wizard && typeof b.wizard === "object" && b.wizard.answers ? { wizard: b.wizard } : {}),
     updated: Date.now(),
   };
 }

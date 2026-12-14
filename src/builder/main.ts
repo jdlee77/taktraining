@@ -22,6 +22,7 @@ import { findIssues, type Issue } from "./issues.ts";
 import { addImported, ImportError, readGeoFile, type Imported, type LinesAs } from "./importer.ts";
 import { DEFAULT_ROUTING, RoadError, snapToRoads, type RoadProfile } from "./roads.ts";
 import { closestOnSegment, simplify } from "./simplify.ts";
+import { openWizard, wizardBack, wizardOpen, wizardTakesClick } from "./wizard-ui.ts";
 import {
   AFFILIATIONS, ATAK_MARKERS, CATALOGUE, DIMENSIONS, PINNED, affiliationOf, cotType, describeType, findSymbol,
   parseCotType, searchSymbols, withAffiliation, type Affiliation, type SymbolEntry,
@@ -33,27 +34,7 @@ import { defaultsFor, fromUnit, toUnit, type SpeedUnit } from "./units.ts";
 // ---- Small DOM helpers ----------------------------------------------------
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-type Child = Node | string | number | null | undefined | false;
-
-function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  props: Record<string, unknown> = {},
-  ...children: Child[]
-): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (value === undefined || value === null || value === false) continue;
-    if (key === "class") el.className = String(value);
-    else if (key === "dataset") Object.assign(el.dataset, value);
-    else if (key.startsWith("on") && typeof value === "function") el.addEventListener(key.slice(2), value as EventListener);
-    // A textarea shows its value property, not a value attribute.
-    else if (key === "value" && el instanceof HTMLTextAreaElement) el.value = String(value);
-    else if (key in el && typeof value !== "string") (el as unknown as Record<string, unknown>)[key] = value;
-    else el.setAttribute(key, value === true ? "" : String(value));
-  }
-  for (const c of children) if (c !== null && c !== undefined && c !== false) el.append(typeof c === "number" ? String(c) : c);
-  return el;
-}
+import { h, type Child } from "./dom.ts";
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 function toast(message: string, error = false) {
@@ -196,7 +177,15 @@ function refresh() {
   renderTimeline();
   renderIssues();
   renderHint();
+  renderStartCard();
 }
+
+/** The choice shown over an empty map: the wizard, an Actor, or the sample. */
+function renderStartCard() {
+  const empty = !draft.actors.length && !draft.markers.length && !draft.routes.length && !draft.shapes.length;
+  $("start-card").hidden = !empty || wizardOpen() || startCardDismissed === draft.id;
+}
+let startCardDismissed: string | null = null;
 
 function selectionExists(sel: NonNullable<Selection>) {
   if (sel.kind === "cue") return draft.cues.some((c) => c.id === sel.id);
@@ -1551,7 +1540,7 @@ function renderSymbolResults() {
       items.push(...ps.map(({ entry: x }) => psEntry(x)));
     }
     if (NOT_YET.test(query)) {
-      items.push(h("li", { class: "group note" }, "Fire, EOC, triage, incident and federal agency symbols aren't here yet: TAK Clients don't draw them from a CoT type, so they'll come with iconset support."));
+      items.push(h("li", { class: "group note" }, "TAK Clients have no fire, EOC, triage, incident or federal agency symbols. Fire resources use stand-ins (under Public safety → Fire and wildland); real icons will come with iconset support."));
     }
     const found = searchSymbols(query, 120);
     if (ps.length && found.length) items.push(h("li", { class: "group" }, "Every 2525C symbol"));
@@ -1582,9 +1571,10 @@ function renderSymbolResults() {
   } else if (dim === "ps" || dim.startsWith("ps:")) {
     for (const g of PUBLIC_SAFETY.filter((g) => dim === "ps" || dim === `ps:${g.id}`)) {
       items.push(h("li", { class: "group" }, g.name));
+      if (g.note) items.push(h("li", { class: "group note" }, g.note));
       items.push(...g.entries.map(psEntry));
     }
-    items.push(h("li", { class: "group note" }, "Fire, EOC, triage, incident and federal agency symbols will come with iconset support: TAK Clients don't draw them from a CoT type."));
+    items.push(h("li", { class: "group note" }, "EOC, triage, incident and federal agency symbols will come with iconset support: TAK Clients don't draw them from a CoT type."));
   } else if (dim === "atak") {
     items.push(...ATAK_MARKERS.map((m) => button(m.type, m.name, m.type)));
   } else {
@@ -1985,6 +1975,7 @@ function insertPoint(t: PointTarget, p: LatLon) {
 map.on("click", (e: L.LeafletMouseEvent) => {
   if (Date.now() < ignoreMapClickUntil) return;
   const p = latLon(e.latlng);
+  if (wizardTakesClick(p)) return;
   if (tool === "tap") return appendPoint(p);
   if (tool === "marker") return addMarkerAt(snapPoint(p));
   if (tool === "measure") return addMeasurePoint(p);
@@ -2826,6 +2817,7 @@ if (IN_APP) {
     $("issues-panel").hidden = true;
     return true;
   }
+  if (wizardBack()) return true;
   if (tool !== "select") {
     setTool("select");
     return true;
@@ -2874,6 +2866,48 @@ $("drafts").addEventListener("click", () => {
   if (!dialog.open) dialog.showModal();
 });
 $("new-draft").addEventListener("click", () => loadDraft(newDraft(), false));
+$("wizard-draft").addEventListener("click", startWizard);
+
+// ---- The wizard ---------------------------------------------------------------------
+
+function startWizard() {
+  if (wizardOpen()) return;
+  stopPlaying();
+  setTool("select");
+  select(null, { showEditor: false });
+  $("issues-panel").hidden = true;
+  document.querySelector("aside")!.classList.add("wizard-open");
+  const panel = $("wizard-panel");
+  panel.hidden = false;
+  openWizard({
+    map,
+    panel,
+    snapper: async (pts, profile) => (await snapToRoads(pts.map((p) => ({ ...p })), routingUrl(profile))) as DraftPoint[],
+    toast,
+    built: ({ draft: d, unsnapped }) => {
+      loadDraft(d);
+      showTab("items");
+      if (unsnapped.length) toast(`Built "${d.name}", but ${unsnapped.length} Path${unsnapped.length > 1 ? "s and Routes" : " or Route"} couldn't be snapped to roads (${unsnapped[0].reason}). Issues lists them: select each and tap Snap to roads.`, true);
+      else {
+        const n = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+        toast(`Built "${d.name}": ${n(d.actors.length, "Actor")}, ${n(d.markers.length + d.routes.length + d.shapes.length, "other item")} and ${n(d.cues.length, "Cue")}. Press ▶ to preview it.`);
+      }
+    },
+    closed: () => {
+      document.querySelector("aside")!.classList.remove("wizard-open");
+      panel.hidden = true;
+      refresh();
+    },
+  });
+  renderStartCard();
+}
+$("start-wizard").addEventListener("click", startWizard);
+$("start-actor").addEventListener("click", () => {
+  startCardDismissed = draft.id;
+  renderStartCard();
+  $("add-actor").click();
+});
+$("start-sample").addEventListener("click", () => $("sample-draft").click());
 $("sample-draft").addEventListener("click", () => {
   const d = fromScenario(parseScenario(sampleYaml, "sample"), latLon(map.getCenter()));
   loadDraft(d);
@@ -3017,4 +3051,4 @@ $("save-settings").addEventListener("click", (e) => {
 setTool("select");
 refresh();
 fitDraft();
-if (!draft.actors.length && !draft.markers.length) toast("Add an Actor to begin, or open the sample from Drafts.");
+

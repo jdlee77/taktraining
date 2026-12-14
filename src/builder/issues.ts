@@ -33,6 +33,13 @@ export function findIssues(d: Draft): Issue[] {
     }
   }
 
+  if (d.placement === "fixed" && d.wizard?.unsnapped?.length) {
+    for (const x of [...d.actors, ...d.routes].filter((x) => d.wizard!.unsnapped!.includes(x.id) && !x.snapped)) {
+      const name = "callsign" in x ? x.callsign : x.name;
+      warn(`${name}'s ${"callsign" in x ? "Path" : "Route"} wasn't snapped to roads when the wizard built it: select it and tap Snap to roads.`, x.id);
+    }
+  }
+
   const ids = allIds(d);
   for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) error(`Two items share the id "${id}".`, id);
 

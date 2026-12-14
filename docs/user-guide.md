@@ -1,6 +1,6 @@
 # Building Scenarios: a user guide
 
-This guide walks you through building a training Scenario by hand in the **Scenario Builder**, from an empty map to a zip the Presenter app can play. Every screenshot comes from one worked example, **Downtown pursuit**:
+This guide walks you through building a training Scenario by hand in the **Scenario Builder**, from an empty map to a zip the Presenter app can play. Most screenshots come from one worked example, **Downtown pursuit**:
 
 - A suspect vehicle drives through a city centre and stops.
 - Two patrol cars follow it.
@@ -17,26 +17,27 @@ The last part of the guide, [Writing scenario.yaml by hand](#appendix-writing-sc
 1. [Words used in this guide](#1-words-used-in-this-guide)
 2. [Opening the Builder](#2-opening-the-builder)
 3. [A tour of the screen](#3-a-tour-of-the-screen)
-4. [Set up the Scenario](#4-set-up-the-scenario)
-5. [Add an Actor](#5-add-an-actor)
-6. [Draw the Actor's Path](#6-draw-the-actors-path)
-7. [Speed, timing and how the Path ends](#7-speed-timing-and-how-the-path-ends)
-8. [Waypoint details: waits, arrival times, altitude, orbits](#8-waypoint-details-waits-arrival-times-altitude-orbits)
-9. [Air Actors](#9-air-actors)
-10. [Followers, convoys and flights](#10-followers-convoys-and-flights)
-11. [Markers](#11-markers)
-12. [Routes](#12-routes)
-13. [Shapes](#13-shapes)
-14. [Alerts and Chat Messages](#14-alerts-and-chat-messages)
-15. [The timeline, preview and Cues](#15-the-timeline-preview-and-cues)
-16. [Measure and Snap](#16-measure-and-snap)
-17. [Importing KML, KMZ and GPX](#17-importing-kml-kmz-and-gpx)
-18. [Settings](#18-settings)
-19. [Issues](#19-issues)
-20. [Saving, exporting and sharing](#20-saving-exporting-and-sharing)
-21. [Building on the tablet](#21-building-on-the-tablet)
-22. [Tips for good training Scenarios](#22-tips-for-good-training-scenarios)
-23. [Keyboard and touch reference](#23-keyboard-and-touch-reference)
+4. [Quick start: the Scenario wizard](#4-quick-start-the-scenario-wizard)
+5. [Set up the Scenario](#5-set-up-the-scenario)
+6. [Add an Actor](#6-add-an-actor)
+7. [Draw the Actor's Path](#7-draw-the-actors-path)
+8. [Speed, timing and how the Path ends](#8-speed-timing-and-how-the-path-ends)
+9. [Waypoint details: waits, arrival times, altitude, orbits](#9-waypoint-details-waits-arrival-times-altitude-orbits)
+10. [Air Actors](#10-air-actors)
+11. [Followers, convoys and flights](#11-followers-convoys-and-flights)
+12. [Markers](#12-markers)
+13. [Routes](#13-routes)
+14. [Shapes](#14-shapes)
+15. [Alerts and Chat Messages](#15-alerts-and-chat-messages)
+16. [The timeline, preview and Cues](#16-the-timeline-preview-and-cues)
+17. [Measure and Snap](#17-measure-and-snap)
+18. [Importing KML, KMZ and GPX](#18-importing-kml-kmz-and-gpx)
+19. [Settings](#19-settings)
+20. [Issues](#20-issues)
+21. [Saving, exporting and sharing](#21-saving-exporting-and-sharing)
+22. [Building on the tablet](#22-building-on-the-tablet)
+23. [Tips for good training Scenarios](#23-tips-for-good-training-scenarios)
+24. [Keyboard and touch reference](#24-keyboard-and-touch-reference)
 - [Appendix: Writing scenario.yaml by hand](#appendix-writing-scenarioyaml-by-hand)
 
 ---
@@ -71,7 +72,7 @@ You can open the Builder in any of three ways:
 
 - **Hosted page.** Open the address where the Builder is hosted, for example your Netlify or GitHub Pages site. This is the easiest way.
 - **From the zip.** Unzip the Builder zip and open `builder.html` in Chrome, Edge, Safari or Firefox. When it's opened as a file, the Builder uses CARTO's street map, because OpenStreetMap refuses pages opened from a file.
-- **On the tablet.** In the Presenter app, tap **Build**. See [Building on the tablet](#21-building-on-the-tablet).
+- **On the tablet.** In the Presenter app, tap **Build**. See [Building on the tablet](#22-building-on-the-tablet).
 
 The Builder needs the internet only for:
 
@@ -80,7 +81,11 @@ The Builder needs the internet only for:
 
 Your work is saved automatically as a **draft** in this browser, on this device. To keep a copy or move it to another device, use **Export zip**.
 
-The first time you open the Builder, it offers a blank Scenario or **Open the sample**.
+The first time you open the Builder, and whenever the draft is empty, a card over the map offers:
+
+- The **Wizard** (see [Quick start: the Scenario wizard](#4-quick-start-the-scenario-wizard)).
+- **Add an Actor**, to build it yourself.
+- **Open the sample**.
 
 ---
 
@@ -121,7 +126,111 @@ The first time you open the Builder, it offers a blank Scenario or **Open the sa
 
 ---
 
-## 4. Set up the Scenario
+## 4. Quick start: the Scenario wizard
+
+The quickest way to a working Scenario is the **wizard**. It asks a few questions, has you tap the important places on the map, and builds a complete draft: Actors with timed Paths snapped to roads, Followers, markers, Routes, Shapes, alerts, Chat Messages and Cues. The result is an ordinary draft, so everything after this section still applies when you want to change it.
+
+![The start card](user-guide/17-wizard-start.png)
+
+Open the wizard in one of two ways:
+
+- **Wizard** on the card shown over an empty map.
+- **Drafts → Wizard**.
+
+On the tablet, it's in the **Build** screen in the same places.
+
+The wizard always makes a **new draft**. The draft you had open is dimmed on the map while the wizard runs, and it isn't changed.
+
+### Step 1: Type
+
+![Choosing a type](user-guide/18-wizard-type.png)
+
+| Type | What it builds |
+|---|---|
+| **Vehicle pursuit** | A suspect drives off and pursuing units follow. It ends with a stop, a crash (a crash-site marker) or the suspect running on foot, then a perimeter. |
+| **Patrol or convoy** | A convoy drives a Route with checkpoints (SP, CP1…, RP). It can halt at a contact point, where a suspicious vehicle or enemy appears. |
+| **Incident and perimeter** | Units respond from different directions to an incident. A staging area and a command post are set up, and the units form a perimeter circle. |
+| **Search** | The search area is split into sectors, and each team sweeps its sector in lanes. One team diverts to the missing person when they're found. |
+| **Casualty and medevac** | A casualty calls 911 and an ambulance reaches them. With air support, a helicopter lands at an LZ, takes the casualty, and flies to the hospital. |
+| **Wildfire** | A fire grows downwind in four stages. Engines go to the flanks, a hand crew and a dozer build line (shown as lines when it's done), and a spot fire appears. With air support, a helicopter makes water drops and an air tanker lays a retardant line. |
+| **Custom** | You name the Actors, choose what each one is, and tap where each starts and ends. Each one is timed to reach its end by a beat you choose. |
+
+### Step 2: Basics
+
+![The basics](user-guide/19-wizard-basics.png)
+
+- **Name**.
+- **What should Participants learn?** This becomes the description the Presenter sees.
+- **Placement**:
+  - **Fixed** follows real roads.
+  - **Relocatable** uses straight lines around an Anchor, so the Presenter can play it anywhere.
+- **Length** in minutes.
+- **The number of units**.
+- **Who's playing**: law enforcement, fire, EMS, military or search and rescue. This sets the symbols and callsigns:
+
+  | Service | Units | Air |
+  |---|---|---|
+  | Law enforcement | PATROL-1, PATROL-2… | AIR-1 |
+  | Fire | ENGINE-1, CREW-1… | HELITACK-1 |
+  | EMS | MEDIC-1… | MEDEVAC-1 |
+  | Military | ALPHA-1… | EAGLE-1 |
+  | Search and rescue | SAR-1… | RESCUE-1 |
+
+- **Air support**: a helicopter or aircraft arrives and works over the scene.
+- **Chat Messages**: units report what's happening.
+- **Alert at the climax**: a unit sends an emergency alert at the key moment.
+
+### Step 3: Details
+
+Questions for the type you chose. For a pursuit, they are:
+
+- Whether the suspect is in a vehicle or on foot.
+- How it ends.
+- How long before the first unit joins.
+
+For other types, they include the number of checkpoints, the perimeter radius, the spacing between search lanes, and the wind direction and final size of a wildfire. For **Custom**, you name the story's beats here.
+
+### Step 4: Places
+
+![Tapping the places](user-guide/20-wizard-places.png)
+
+The wizard asks for each place in turn ("Tap where the suspect starts") and puts a pin where you tap.
+
+- To find the area first, type a town, street or `lat, lon` in **Find**. The search uses OpenStreetMap's place search.
+- Drag a pin to move it, or use **Move** to tap the place again.
+- Places marked *optional* (the command post, staging area, landing zone, water source and so on) can be **skipped**. The wizard then works them out from the others.
+
+As soon as there's enough to go on, a preview of the Scenario appears on the map.
+
+### Step 5: Story
+
+![The story beats](user-guide/21-wizard-story.png)
+
+The type's story beats are spread across the length you chose. Each beat becomes a **Cue** 10 seconds before it, and the Actors' arrival times are **pinned**, so each beat happens on time.
+
+Type a new time (`4:30`) to move a beat. **Space them out again** undoes your changes.
+
+### Step 6: Summary
+
+![The summary](user-guide/22-wizard-summary.png)
+
+Everything the wizard will build, by kind:
+
+- **Untick** anything you don't want. Leaving out an Actor also leaves out its Followers, alerts and Chat Messages.
+- **Change the text** of any Chat Message.
+- Tap **Build it**.
+
+With a Fixed Scenario, building snaps the ground Paths and Routes to roads, which needs the internet. If snapping isn't possible, the draft is still built with straight lines. **Issues** then lists each Path to snap later: select it and tap **Snap to roads**.
+
+![The built draft](user-guide/23-wizard-built.png)
+
+The draft opens on **Items**. Press ▶ to watch it, then refine it with everything described below. The wizard's answers are saved with the Scenario.
+
+> On the tablet, the app's back button steps back through the wizard; from the first step, it leaves the wizard.
+
+---
+
+## 5. Set up the Scenario
 
 ![The Scenario tab](user-guide/02-scenario-tab.png)
 
@@ -139,7 +248,7 @@ The first time you open the Builder, it offers a blank Scenario or **Open the sa
 
 ---
 
-## 5. Add an Actor
+## 6. Add an Actor
 
 1. Open **Items** and tap **Add Actor**. The symbol picker opens.
 
@@ -165,7 +274,16 @@ Under **Selected**, give the Actor:
 - Optionally, a **Team Role** and **colour**. With them, TAK Clients show the Actor as a TAK user (a coloured team dot with a role such as Team Lead, RTO or Medic) rather than as a unit symbol. Use this to simulate people carrying ATAK.
 - Optionally, **remarks**: text Participants see when they tap the Actor.
 
-> Fire and Emergency Management symbols (fire apparatus, EOC, triage, incidents) aren't in the picker yet. TAK Clients can't draw them from a CoT type alone; they need iconsets, which are planned.
+> **Fire resources.** TAK Clients have no fire symbols, so **Public safety → Fire and wildland** uses the closest standard symbols as stand-ins, for example:
+> - Fire engine: utility vehicle.
+> - Brush engine: pickup truck.
+> - Water tender: cross-country truck.
+> - Hand crew: engineer unit.
+> - Dozer.
+> - Helitack: civil helicopter.
+> - Air tanker: tanker aircraft.
+>
+> Give them callsigns that say what they are (ENGINE-1, CREW-2, DOZER-1, TANKER-1). Real fire icons, along with EOC, triage and incident symbols, will come with iconset support.
 
 ![The Items tab](user-guide/04-items-tab.png)
 
@@ -173,7 +291,7 @@ The **Items** tab lists everything grouped by Side. Tap an item to select it, wh
 
 ---
 
-## 6. Draw the Actor's Path
+## 7. Draw the Actor's Path
 
 With the Actor selected, draw its Path in either of two ways:
 
@@ -210,14 +328,14 @@ Things to know:
 - Each waypoint keeps its speed, wait, arrival time and name. The bends added between them are plain waypoints.
 - It needs the internet while you build. The result is ordinary waypoints, so playing the Scenario never needs the internet.
 - **Undo** puts the Path back as it was. You can still drag any point afterwards.
-- It uses the public OpenStreetMap routing services, which allow light use only. For regular use, set your own service under ⚙ (see [Settings](#18-settings)).
+- It uses the public OpenStreetMap routing services, which allow light use only. For regular use, set your own service under ⚙ (see [Settings](#19-settings)).
 - It suits **Fixed** Scenarios. In a Relocatable one, the roads won't be there when the Presenter moves the Anchor, and Issues warns about it.
 
 In the example, SUSPECT-1's rough eight-point drawing became 44 waypoints along real streets.
 
 ---
 
-## 7. Speed, timing and how the Path ends
+## 8. Speed, timing and how the Path ends
 
 Under **Selected**, the Actor's editor sets:
 
@@ -237,7 +355,7 @@ The Actor's bar on the timeline shows when it's present. Waypoints appear as tic
 
 ---
 
-## 8. Waypoint details: waits, arrival times, altitude, orbits
+## 9. Waypoint details: waits, arrival times, altitude, orbits
 
 Select a waypoint in either of two ways:
 
@@ -252,11 +370,11 @@ The **Waypoint** editor opens at the top of the panel. Use ‹ and › to step t
 - **Wait here**: stop for this many seconds before carrying on. In the example, the suspect stops for 20 seconds at the far end, so the "Vehicle stopped" chat makes sense.
 - **Arrive at (pin)**: pin the time the Actor reaches this waypoint. The Legs since the last pinned waypoint (or the start) go exactly as fast as they need to. Pins are the easiest way to choreograph several Actors: pin the meeting point for each one, and they all arrive together whatever their Paths look like. If a pin can't be met (for example, it's before the previous one), Issues says so. Clear it to go back to the set speed.
 - **Altitude**: in feet above sea level. It's used for air Actors (see below).
-- **Orbit**: for air Actors. See [Air Actors](#9-air-actors).
+- **Orbit**: for air Actors. See [Air Actors](#10-air-actors).
 
 ---
 
-## 9. Air Actors
+## 10. Air Actors
 
 Air Actors (any symbol in the air dimension) work the same way, with these differences:
 
@@ -278,7 +396,7 @@ On the timeline, the orbit shows as the hatched part of its bar.
 
 ---
 
-## 10. Followers, convoys and flights
+## 11. Followers, convoys and flights
 
 Often several Actors move together: a convoy, a pursuit, or a flight of aircraft. Instead of drawing each Path, make them **Followers**.
 
@@ -307,7 +425,7 @@ In the example, PATROL-1 follows SUSPECT-1 by 15 seconds and PATROL-2 by 30 seco
 
 ---
 
-## 11. Markers
+## 12. Markers
 
 Markers are fixed symbols: a command post, rally point, objective, roadblock or casualty collection point.
 
@@ -323,7 +441,7 @@ In the example, `COMMAND POST` is there from the start.
 
 ---
 
-## 12. Routes
+## 13. Routes
 
 A Route is a planned route that Participants find in their TAK Client's **Routes** list. They can open it, see its checkpoints, and navigate it.
 
@@ -345,7 +463,7 @@ In the example, the *Cordon route* SP → CP1 → RP appears at `+03:20`, as the
 
 ---
 
-## 13. Shapes
+## 14. Shapes
 
 Shapes mark areas and lines: a perimeter, a search box, a no-fly zone, a phase line.
 
@@ -368,7 +486,7 @@ In the example:
 
 ---
 
-## 14. Alerts and Chat Messages
+## 15. Alerts and Chat Messages
 
 ### Alerts
 
@@ -406,7 +524,7 @@ In the example:
 
 ---
 
-## 15. The timeline, preview and Cues
+## 16. The timeline, preview and Cues
 
 The timeline is where you check and adjust timing.
 
@@ -450,7 +568,7 @@ When the Presenter jumps, everything that would have happened in between is appl
 
 ---
 
-## 16. Measure and Snap
+## 17. Measure and Snap
 
 **Measure** (map toolbar) shows the distance and true bearing between points you tap, and the total.
 
@@ -472,7 +590,7 @@ Turn it off when you want to place points freely near other things.
 
 ---
 
-## 17. Importing KML, KMZ and GPX
+## 18. Importing KML, KMZ and GPX
 
 **Import KML/GPX** (under **Items**) brings in existing planning work: lines, areas and points from Google Earth, from ATAK exports (KML or KMZ), or from a GPS (GPX).
 
@@ -494,7 +612,7 @@ Imported items appear at the playhead, so move the playhead first if they should
 
 ---
 
-## 18. Settings
+## 19. Settings
 
 ⚙ opens Settings.
 
@@ -514,7 +632,7 @@ Settings are kept in this browser, separately from drafts.
 
 ---
 
-## 19. Issues
+## 20. Issues
 
 **Issues** in the header counts problems as you work.
 
@@ -533,7 +651,7 @@ Tap an issue to select what it's about. "No issues. Ready to export." means you'
 
 ---
 
-## 20. Saving, exporting and sharing
+## 21. Saving, exporting and sharing
 
 - **Drafts** save automatically in this browser. Use **Drafts** to switch between Scenarios, start a **New Scenario**, or delete old ones. Drafts don't move between browsers or devices, and clearing the browser's site data deletes them.
 - **Export zip** downloads `<name>.zip` containing `scenario.yaml`. This is the file to keep, back up, email or put in a shared drive.
@@ -548,7 +666,7 @@ To play the Scenario, open the Presenter app on the tablet and tap **Import Scen
 
 ---
 
-## 21. Building on the tablet
+## 22. Building on the tablet
 
 In the Presenter app, **Build** opens the same Builder full-screen. It has three extra buttons:
 
@@ -567,7 +685,7 @@ While a Run is live, the back button and **Back to the Builder** are blocked, be
 
 ---
 
-## 22. Tips for good training Scenarios
+## 23. Tips for good training Scenarios
 
 - **Write the story first.** List the five or six moments Participants should notice, with rough times. Build towards those moments, and give each one a Cue.
 - **Keep it short.** Five to ten minutes is plenty for most demonstrations. Use Cues rather than long quiet stretches.
@@ -582,7 +700,7 @@ While a Run is live, the back button and **Back to the Builder** are blocked, be
 
 ---
 
-## 23. Keyboard and touch reference
+## 24. Keyboard and touch reference
 
 | Action | Keyboard / mouse | Touch |
 |---|---|---|

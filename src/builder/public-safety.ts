@@ -2,8 +2,9 @@
  * The public safety Actors and markers, in groups for the symbol picker. Every entry
  * is a MIL-STD-2525C symbol that TAK Clients draw from its CoT type (see ADR-0004),
  * under the name a public safety Author would look for. The Emergency Management
- * symbols (fire apparatus, EOC, triage, incidents) aren't here: TAK Clients don't
- * draw them from a CoT type, so they'll come from iconsets.
+ * symbols (fire apparatus, EOC, triage, incidents) aren't in 2525C's CoT types, so TAK
+ * Clients can't draw them; until iconsets, the fire group uses the closest standard
+ * symbols as stand-ins, and its callsigns (ENGINE-1, CREW-2) say what each one is.
  */
 export interface PublicSafetyEntry {
   dimension: string;
@@ -15,12 +16,35 @@ export interface PublicSafetyEntry {
 export interface PublicSafetyGroup {
   id: string;
   name: string;
+  /** Shown under the group's heading in the picker. */
+  note?: string;
   entries: PublicSafetyEntry[];
 }
 
 const e = (dimension: string, fn: string, label: string): PublicSafetyEntry => ({ dimension, fn, label });
 
 export const PUBLIC_SAFETY: PublicSafetyGroup[] = [
+  {
+    id: "fire",
+    name: "Fire and wildland",
+    note: "Stand-ins: TAK Clients have no fire symbols, so these use the closest standard ones. Give them callsigns like ENGINE-1 or CREW-2. Real fire icons will come with iconsets.",
+    entries: [
+      e("G", "EVU", "Fire engine (utility vehicle)"),
+      e("G", "EVCOL", "Brush engine (pickup truck)"),
+      e("G", "EVCUH", "Ladder truck (large truck)"),
+      e("G", "EVUX", "Water tender (cross-country truck)"),
+      e("G", "EVCUL", "Chief / command vehicle (SUV)"),
+      e("G", "UCE", "Hand crew (engineer unit)"),
+      e("G", "UCEN", "Fuels / line crew (construction unit)"),
+      e("G", "EVED", "Dozer"),
+      e("G", "EVEE", "Grader / earthmover"),
+      e("G", "USSW", "Water supply / tender unit"),
+      e("A", "CH", "Helitack / water-drop helicopter"),
+      e("A", "MFK", "Air tanker"),
+      e("A", "CF", "Air attack / lead plane"),
+      e("A", "MFQ", "Fire drone"),
+    ],
+  },
   {
     id: "law",
     name: "Law enforcement",
@@ -206,6 +230,9 @@ const ALIASES: Record<string, string[]> = {
   wrecker: ["tow"], uav: ["drone"], uas: ["drone"], helo: ["helicopter"], chopper: ["helicopter"], plane: ["airplane"],
   boat: ["boat", "vessel"], ship: ["vessel"], car: ["car", "sedan", "vehicle"], truck: ["truck"], suv: ["suv"],
   sar: ["search and rescue"], rescue: ["rescue"], uscg: ["coast guard"],
+  fire: ["fire"], firefighter: ["fire"], wildfire: ["fire", "wildland"], wildland: ["wildland"], brush: ["brush"],
+  tender: ["tender"], tanker: ["tanker"], helitack: ["helitack"], ladder: ["ladder"], crew: ["crew"], hotshot: ["crew"],
+  engine: ["engine"], chief: ["chief"], bulldozer: ["dozer"], dozer: ["dozer"],
 };
 
 /** Public safety entries whose label or group matches every word of `query`. */
@@ -219,4 +246,4 @@ export function searchPublicSafety(query: string): { group: PublicSafetyGroup; e
 }
 
 /** Words for things that will come from iconsets, so search can say so. */
-export const NOT_YET = /\b(fire|firefight|engine|ladder|hydrant|station|eoc|command post|icp|triage|shelter|staging|fbi|atf|dea|border|customs|tsa|marshal|incident)/i;
+export const NOT_YET = /\b(fire|firefight|wildfire|wildland|engine|ladder|hydrant|station|eoc|command post|icp|triage|shelter|staging|fbi|atf|dea|border|customs|tsa|marshal|incident)/i;
