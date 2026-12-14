@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { extname, join, normalize } from "node:path";
 
-const { chromium } = createRequire(import.meta.url)("playwright");
+const { chromium, devices } = createRequire(import.meta.url)("playwright");
 const root = new URL("..", import.meta.url).pathname;
 const OUT = join(root, "docs/images");
 const draft = JSON.parse(await readFile(join(root, "scripts/fixtures/downtown-pursuit.draft.json"), "utf8"));
@@ -92,6 +92,41 @@ async function playheadTo(page, text) {
   await page.selectOption("#symbol-dimension", "icons:Fire");
   await page.waitForTimeout(800);
   await shot(page, "builder-symbols.jpg");
+  await ctx.close();
+}
+
+// The Builder on a phone: three screens side by side.
+{
+  const ctx = await browser.newContext({ ...devices["iPhone 14"] });
+  await ctx.addInitScript((d) => {
+    if (sessionStorage.getItem("seeded")) return;
+    sessionStorage.setItem("seeded", "1");
+    localStorage.setItem("taktraining.builder.drafts", JSON.stringify({ [d.id]: d }));
+    localStorage.setItem("taktraining.builder.current", d.id);
+  }, draft);
+  const page = await open(ctx, web.url + "builder.html");
+  const screens = [];
+  const grab = async () => {
+    await page.waitForTimeout(1500);
+    await hideToast(page);
+    screens.push((await page.screenshot({ type: "png" })).toString("base64"));
+  };
+  await page.click('[data-ptab="items"]');
+  await page.locator('#items li:has-text("In Contact")').first().click();
+  await page.click('[data-ptab="map"]');
+  await grab();
+  await page.click('[data-ptab="items"]');
+  await page.locator('#items li:has-text("AIR-1")').first().click();
+  await grab();
+  await page.click('[data-ptab="timeline"]');
+  await grab();
+  const strip = await browser.newPage({ viewport: { width: 1520, height: 860 }, deviceScaleFactor: 2 });
+  await strip.setContent(`<body style="margin:0;background:#0b0f12;display:flex;gap:24px;justify-content:center;align-items:center;height:100vh">${screens
+    .map((b) => `<img src="data:image/png;base64,${b}" style="height:800px;border-radius:28px;border:6px solid #2a3540">`).join("")}</body>`);
+  await strip.waitForTimeout(300);
+  await strip.screenshot({ path: join(OUT, "builder-phone.jpg"), type: "jpeg", quality: 85 });
+  console.log("wrote docs/images/builder-phone.jpg");
+  await strip.close();
   await ctx.close();
 }
 

@@ -16,7 +16,7 @@ The last part of the guide, [Writing scenario.yaml by hand](#appendix-writing-sc
 
 1. [Words used in this guide](#1-words-used-in-this-guide)
 2. [Opening the Builder](#2-opening-the-builder)
-3. [A tour of the screen](#3-a-tour-of-the-screen)
+3. [A tour of the screen](#3-a-tour-of-the-screen) (and [on a phone](#on-a-phone))
 4. [Quick start: the Scenario wizard](#4-quick-start-the-scenario-wizard)
 5. [Set up the Scenario](#5-set-up-the-scenario)
 6. [Add an Actor](#6-add-an-actor)
@@ -123,6 +123,23 @@ The first time you open the Builder, and whenever the draft is empty, a card ove
 - **+ Cue here**.
 - One lane per item, with Cues shown above the ruler.
 - **Lanes** and **List** switch between the bar view and an event list.
+
+### On a phone
+
+On a phone (a screen narrower than about 600 pixels, or shorter than about 500, as a phone is on its side), the Builder rearranges itself so the map gets the room:
+
+![The Builder on a phone: the map, the Selected sheet, and the timeline list](images/builder-phone.jpg)
+
+- **Header**: the Scenario's name, ↶ ↷, and **⋯**, which holds Drafts, Open zip, Issues, Settings and Export zip. A red or amber number on ⋯ means Issues has something to show.
+- **Tab bar (bottom)**: **Map**, **Scenario**, **Items**, **Selected** and **Timeline**. Scenario, Items and Selected open as a panel that slides up over the map. Tapping something on the map or in Items opens **Selected** on it.
+- **The panel**: drag its handle up or down to make it taller or shorter, or tap the handle to switch between half and full height. Tap **Map**, or the open tab again, to put it away. It also gets out of the way by itself when you choose Draw, Tap, Measure, Add marker or Place Anchor, so you can use the map.
+- **Playback bar**: play, preview speed, the clock and a slider to move the playhead. **Timeline** opens the full timeline, as a **List** at first: tap an event to jump to it. **Lanes** is still there, though dragging bars is easier on a bigger screen.
+- **Map**: pinch to zoom; the + and − buttons are hidden. Waypoints are bigger, so they're easier to grab.
+- **With the phone on its side**, the panel slides in from the left instead, so the map stays visible beside it.
+- **Dialogs** (the symbol picker, Settings, Drafts) fill the screen.
+- **The wizard** takes the whole screen. On its **Places** step it shrinks to a strip at the bottom so you can tap the places on the map.
+
+Building a whole Scenario on a phone works, but for long timelines and detailed Paths a tablet or laptop is more comfortable.
 
 ---
 

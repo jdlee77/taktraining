@@ -27,6 +27,7 @@ import { DEFAULT_ROUTING, RoadError, snapToRoads, type RoadProfile } from "./roa
 import { closestOnSegment, simplify } from "./simplify.ts";
 import { AI_MODELS, loadAiSettings, maskKey, saveAiSettings, type AiModel } from "./ai.ts";
 import { openWizard, wizardBack, wizardOpen, wizardTakesClick } from "./wizard-ui.ts";
+import { initPhone, phoneBack, phoneMode, phonePlayhead, phoneTabShown, phoneToolChanged } from "./phone.ts";
 import {
   AFFILIATIONS, ATAK_MARKERS, CATALOGUE, DIMENSIONS, PINNED, affiliationOf, cotType, describeType, findSymbol,
   parseCotType, searchSymbols, withAffiliation, type Affiliation, type SymbolEntry,
@@ -267,6 +268,7 @@ document.addEventListener("keydown", (e) => {
 function showTab(name: string) {
   for (const b of document.querySelectorAll<HTMLButtonElement>(".tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
   for (const t of ["scenario", "items", "selected"]) $(`tab-${t}`).hidden = t !== name;
+  phoneTabShown(name);
 }
 for (const b of document.querySelectorAll<HTMLButtonElement>(".tabs button")) b.addEventListener("click", () => showTab(b.dataset.tab!));
 
@@ -1919,8 +1921,9 @@ function drawHandles(t: PointTarget) {
       icon: L.divIcon({
         html: String(i + 1),
         className: `waypoint${i === 0 && t.kind !== "shape" ? " first" : ""}${extras.wait || extras.orbit ? " wait" : ""}${extras.arrive !== undefined ? " pinned" : ""}${selectedPoint === i ? " current" : ""}`,
-        iconSize: [18, 18],
-        iconAnchor: [9, 9],
+        // Bigger on a phone, to be easy to grab with a finger.
+        iconSize: phoneMode() ? [26, 26] : [18, 18],
+        iconAnchor: phoneMode() ? [13, 13] : [9, 9],
       }),
       draggable: true,
       keyboard: false,
@@ -1963,7 +1966,7 @@ function drawCircleHandles(t: PointTarget) {
   const centre = t.points[0];
   if (!sh || !centre) return;
   const ring = L.circle([centre.lat, centre.lon], { radius: sh.radius ?? 100, color: "#fff", weight: 1, dashArray: "4 4", fill: false, interactive: false }).addTo(handlesLayer);
-  const icon = (text: string) => L.divIcon({ html: text, className: "waypoint", iconSize: [18, 18], iconAnchor: [9, 9] });
+  const icon = (text: string) => L.divIcon({ html: text, className: "waypoint", iconSize: phoneMode() ? [26, 26] : [18, 18], iconAnchor: phoneMode() ? [13, 13] : [9, 9] });
   const middle = L.marker([centre.lat, centre.lon], { icon: icon("+"), draggable: true, keyboard: false, zIndexOffset: 500, title: "Centre: drag to move", bubblingMouseEvents: false }).addTo(handlesLayer);
   const edgeAt = (c: LatLon, r: number) => destination(c, 90, r);
   const e0 = edgeAt(centre, sh.radius ?? 100);
@@ -2178,6 +2181,7 @@ function updatePlayhead() {
   renderChatFeed(shown.chats);
   const total = duration();
   $("clock").textContent = `${fmt(playhead)} / ${fmt(total)}`;
+  phonePlayhead(playhead, total);
   positionPlayhead();
 }
 
@@ -2222,6 +2226,7 @@ function setTool(t: Tool) {
     if (t === "select") m.dragging?.enable();
     else m.dragging?.disable();
   }
+  phoneToolChanged(t);
 }
 
 for (const b of document.querySelectorAll<HTMLButtonElement>(".map-tools button[data-tool]")) {
@@ -2878,6 +2883,7 @@ if (IN_APP) {
     $("issues-panel").hidden = true;
     return true;
   }
+  if (phoneBack()) return true;
   if (wizardBack()) return true;
   if (tool !== "select") {
     setTool("select");
@@ -3134,6 +3140,7 @@ $("save-settings").addEventListener("click", (e) => {
 
 // ---- Start ----------------------------------------------------------------------
 
+initPhone({ map, showTab: (t) => showTab(t), setPlayhead, renderTimeline, refresh });
 setTool("select");
 refresh();
 fitDraft();

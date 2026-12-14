@@ -293,3 +293,118 @@ p.small { font-size: .84rem; }
 /* Open-source licenses */
 dialog.notices { width: min(860px, calc(100% - 24px)); }
 dialog.notices pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; max-height: 62vh; margin: 0; padding: 10px; font-size: .78rem; line-height: 1.35; background: rgba(0, 0, 0, .25); border-radius: 8px; }
+
+/* ---- Phone layout (body.phone, set by phone.ts below 600px wide or 500px tall) ------
+   The map fills the screen. The side panel is a sheet over it, opened from the tab bar
+   along the bottom; the header's buttons are in the ⋯ menu; the timeline is a playback
+   bar until its tab is opened. */
+.phone-actions, #phone-nav, #phone-scrub, .sheet-handle { display: none; }
+
+body.phone { --label-w: 96px; --nav-h: 58px; }
+body.phone header { flex-wrap: nowrap; gap: 6px; padding: 6px 8px; position: relative; }
+body.phone h1 { display: none; }
+body.phone #scenario-name { min-width: 0; max-width: none; }
+body.phone .phone-actions { display: flex; gap: 4px; flex: 0 0 auto; }
+body.phone .phone-actions button { min-width: 44px; min-height: 44px; position: relative; }
+body.phone #phone-menu .count { position: absolute; top: 2px; right: 2px; min-width: 18px; padding: 0 4px; font-size: .7rem; }
+body.phone header .toolbar {
+  display: none; position: absolute; top: 100%; right: 8px; z-index: 2500; margin: 4px 0 0;
+  flex-direction: column; align-items: stretch; gap: 4px; min-width: 220px; padding: 8px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px #000c;
+}
+body.phone.menu-open header .toolbar { display: flex; }
+body.phone header .toolbar > * { justify-content: flex-start; min-height: 46px; }
+body.phone header .toolbar #undo, body.phone header .toolbar #redo { display: none; }
+body.phone header .toolbar #settings::after { content: "Settings"; font-size: .95rem; margin-left: 8px; }
+
+body.phone main { position: relative; flex-direction: row; }
+body.phone #map-wrap { flex: 1; }
+body.phone .leaflet-control-zoom { display: none; }
+body.phone .map-tools { left: 8px; right: 8px; top: 8px; overflow-x: auto; scrollbar-width: none; }
+body.phone .map-tools button { min-height: 40px; padding: 0 10px; flex: 1 0 auto; }
+body.phone .map-tools .long { display: none; }
+body.phone .chat-feed { top: 80px; left: 8px; right: 8px; max-width: none; }
+body.phone .hint { bottom: 8px; max-width: calc(100% - 16px); font-size: .9rem; }
+body.phone .start-card { top: auto; bottom: 12px; transform: translateX(-50%); }
+
+/* The sheet. */
+body.phone aside {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 1000; width: auto;
+  border: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0;
+  box-shadow: 0 -8px 24px #0009; transition: height .18s ease;
+}
+body.phone[data-sheet="closed"] aside { display: none; }
+body.phone[data-sheet="peek"] aside { height: 40%; }
+body.phone[data-sheet="half"] aside { height: 55%; }
+body.phone[data-sheet="full"] aside { height: 100%; border-radius: 0; }
+body.phone[data-ptab="timeline"] aside { display: none; }
+body.phone aside > .tabs { display: none; }
+body.phone .sheet-handle { display: flex; justify-content: center; align-items: center; flex: 0 0 22px; cursor: grab; touch-action: none; }
+body.phone .sheet-handle span { width: 44px; height: 5px; border-radius: 3px; background: var(--line); }
+body.phone section { padding: 10px 12px; }
+
+/* The timeline: a playback bar, or the whole timeline when its tab is open. */
+body.phone footer#timeline { height: auto; }
+body.phone[data-ptab="timeline"] footer#timeline { height: 62%; }
+body.phone:not([data-ptab="timeline"]) footer#timeline > :not(.timeline-bar) { display: none !important; }
+body.phone:not([data-ptab="timeline"]) #cue-here,
+body.phone:not([data-ptab="timeline"]) .timeline-bar .segmented,
+body.phone .timeline-bar .spacer { display: none; }
+body.phone .timeline-bar { gap: 6px; padding: 6px 8px; flex-wrap: wrap; }
+body.phone .timeline-bar button.icon { min-width: 44px; min-height: 44px; }
+body.phone #play-speed { flex: 0 0 auto; min-height: 44px; }
+body.phone .clock { font-size: .85rem; white-space: nowrap; }
+body.phone #phone-scrub { display: block; flex: 1 1 80px; min-width: 80px; min-height: 44px; padding: 0; border: 0; background: transparent; accent-color: var(--accent); }
+body.phone[data-ptab="timeline"] #cue-here, body.phone[data-ptab="timeline"] .timeline-bar .segmented { order: 9; flex: 1 1 auto; }
+body.phone[data-ptab="timeline"] .timeline-bar .segmented span { flex: 1; display: grid; place-items: center; min-height: 42px; }
+body.phone .event-list li { min-height: 44px; }
+
+/* The tab bar. */
+body.phone #phone-nav {
+  display: flex; flex: 0 0 auto; background: var(--panel); border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+body.phone #phone-nav button {
+  flex: 1; flex-direction: column; gap: 2px; min-height: var(--nav-h); padding: 4px 0; border-radius: 0;
+  background: transparent; color: var(--muted); font-size: .72rem; font-weight: 600; border-top: 3px solid transparent;
+}
+body.phone #phone-nav button .glyph { font-size: 1.15rem; line-height: 1; }
+body.phone #phone-nav button[aria-selected="true"] { color: var(--text); border-top-color: var(--accent); }
+body.phone.wizard #phone-nav, body.phone.wizard footer#timeline { display: none; }
+
+/* Dialogs and popovers fill the screen; touch targets are at least 44px. */
+body.phone dialog { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; border: 0; border-radius: 0; }
+body.phone dialog .dialog-body { max-height: none; height: 100%; overflow-y: auto; padding: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+body.phone dialog.notices pre { max-height: none; flex: 1; }
+body.phone .popover { left: 8px; right: 8px; width: auto; max-height: 70vh; }
+body.phone .toast { bottom: calc(var(--nav-h) + 70px + env(safe-area-inset-bottom)); max-width: calc(100% - 24px); }
+body.phone button, body.phone .button, body.phone input:not([type="radio"]):not([type="checkbox"]):not([type="range"]), body.phone select { min-height: 44px; }
+body.phone button.small { min-height: 40px; }
+body.phone .row { flex-wrap: wrap; }
+body.phone .row:not(.end) > * { flex: 1 1 140px; }
+body.phone .points input { min-height: 40px; }
+body.phone[data-ptab="timeline"] .timeline-bar .segmented label { flex: 1; }
+body.phone .wizard-foot.row { flex-wrap: nowrap; }
+body.phone .wizard-foot.row > * { flex: 1 1 0; min-width: 0; padding: 0 8px; }
+/* While the wizard waits for places on the map, it keeps to a strip: just what to tap next. */
+body.phone[data-sheet="peek"] aside { height: 46%; }
+body.phone[data-sheet="peek"] .wizard-progress li { font-size: 0; padding-top: 0; }
+body.phone[data-sheet="peek"] .wizard-head { padding: 6px 12px; }
+body.phone .toast { top: calc(var(--header-height, 56px) + 64px); bottom: auto; }
+body.phone aside { z-index: 1100; }
+/* Map credits go under the tools at the top, where the sheet never covers them. */
+body.phone .leaflet-bottom.leaflet-right { top: 58px; bottom: auto; }
+body.phone .leaflet-control-attribution { font-size: 10px; }
+
+/* A phone on its side (body.phone.short): the panel is a drawer on the left, beside the map. */
+body.phone.short { --nav-h: 44px; }
+body.phone.short header { padding: 4px 8px; }
+body.phone.short aside {
+  top: 0; right: auto; width: min(400px, 58%); height: auto !important;
+  border-top: 0; border-right: 1px solid var(--line); border-radius: 0 14px 14px 0; box-shadow: 8px 0 24px #0009;
+}
+body.phone.short .sheet-handle { display: none; }
+body.phone.short #phone-nav button { flex-direction: row; gap: 6px; font-size: .8rem; }
+body.phone.short .timeline-bar { padding: 4px 8px; }
+body.phone.short[data-ptab="timeline"] footer#timeline { height: 70%; }
+body.phone.short:not([data-sheet="closed"]):not([data-ptab="timeline"]) .map-tools { left: calc(min(400px, 58%) + 8px); }

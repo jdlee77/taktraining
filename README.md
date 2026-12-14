@@ -37,7 +37,7 @@ TAK Training plays scripted **Scenarios** into a TAK Server so that people holdi
 
 | Part | What it does |
 |---|---|
-| **Scenario Builder** | A web app for laptops and tablets. Draw Paths on a map, pick MIL-STD-2525C, public-safety and fire symbols, add markers, Routes, Shapes, alerts and Chat Messages, and arrange them on a timeline. A wizard builds a complete first draft from a few answers. |
+| **Scenario Builder** | A web app for laptops, tablets and phones. Draw Paths on a map, pick MIL-STD-2525C, public-safety and fire symbols, add markers, Routes, Shapes, alerts and Chat Messages, and arrange them on a timeline. A wizard builds a complete first draft from a few answers. |
 | **Presenter app** | An Android app for the Presenter's tablet. It enrolls with your TAK Server by QR code, plays a Scenario at 1× to 10×, pauses, jumps to Cues, and resets everything off every TAK Client. The Builder is built in. |
 | **Command line** | The same engine for a laptop or for scripting, over TCP or TLS. |
 
@@ -93,6 +93,10 @@ Use it at **https://jdlee77.github.io/taktraining/**, or offline: open `builder.
 | **Markers, Routes and Shapes** that appear and disappear at set times | **Measure** distances and bearings |
 | **Alerts** (911, Ring The Bell, In Contact, Geo-fence Breached) and **Chat Messages** | **Issues**: errors that block export, and warnings |
 | **Import** from KML, KMZ (including ATAK exports) and GPX | **Export zip** for the Presenter app; **Open zip** to edit it again |
+
+**On a phone** the map fills the screen, the panels slide up from a tab bar at the bottom, and the header's buttons move into a ⋯ menu. See [On a phone](docs/user-guide.md#on-a-phone).
+
+<p align="center"><img src="docs/images/builder-phone.jpg" alt="The Scenario Builder on a phone: the map, the Selected panel and the timeline list" width="720"></p>
 
 The [user guide](docs/user-guide.md) covers everything, with screenshots, from an empty map to a finished zip. It also has tips for good training Scenarios and a keyboard and touch reference.
 
