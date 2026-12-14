@@ -39,9 +39,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var saveCallback: ((Uri?) -> Unit)? = null
-    private val saver = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        saveCallback?.invoke(uri)
-        saveCallback = null
+    // One "save as" screen per kind of file, so the file keeps its extension.
+    private val savers = listOf("application/zip", KML_MIME_TYPE).associateWith { type ->
+        registerForActivityResult(ActivityResultContracts.CreateDocument(type)) { uri ->
+            saveCallback?.invoke(uri)
+            saveCallback = null
+        }
     }
 
     private var pendingGeolocation: Pair<String, GeolocationPermissions.Callback>? = null
@@ -135,7 +138,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Ask where to save a file (a WebView can't download), then write it there. */
-    private fun saveFile(name: String, bytes: ByteArray, done: (Result<String>) -> Unit) {
+    private fun saveFile(name: String, bytes: ByteArray, mimeType: String, done: (Result<String>) -> Unit) {
         saveCallback = { uri ->
             done(
                 if (uri == null) {
@@ -149,7 +152,7 @@ class MainActivity : AppCompatActivity() {
                 },
             )
         }
-        saver.launch(name)
+        (savers[mimeType] ?: savers.getValue("application/zip")).launch(name)
     }
 
     private fun displayName(uri: Uri): String? =
@@ -178,5 +181,6 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val APP_HOST = "appassets.androidplatform.net"
+        private const val KML_MIME_TYPE = "application/vnd.google-earth.kml+xml"
     }
 }

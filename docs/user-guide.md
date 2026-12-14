@@ -101,6 +101,7 @@ The first time you open the Builder, and whenever the draft is empty, a card ove
 - ↶ ↷: Undo and Redo.
 - **Issues**, with a count of problems.
 - ⚙ **Settings**.
+- **Export KML**: a drawing of the Scenario for Google Earth or ATAK (see [section 21](#21-saving-exporting-and-sharing)).
 - **Export zip**.
 
 **Side panel (left).** It has three tabs:
@@ -130,7 +131,7 @@ On a phone (a screen narrower than about 600 pixels, or shorter than about 500, 
 
 ![The Builder on a phone: the map, the Selected sheet, and the timeline list](images/builder-phone.jpg)
 
-- **Header**: the Scenario's name, ↶ ↷, and **⋯**, which holds Drafts, Open zip, Issues, Settings and Export zip. A red or amber number on ⋯ means Issues has something to show.
+- **Header**: the Scenario's name, ↶ ↷, and **⋯**, which holds Drafts, Open zip, Issues, Settings, Export KML and Export zip. A red or amber number on ⋯ means Issues has something to show.
 - **Tab bar (bottom)**: **Map**, **Scenario**, **Items**, **Selected** and **Timeline**. Scenario, Items and Selected open as a panel that slides up over the map. Tapping something on the map or in Items opens **Selected** on it.
 - **The panel**: drag its handle up or down to make it taller or shorter, or tap the handle to switch between half and full height. Tap **Map**, or the open tab again, to put it away. It also gets out of the way by itself when you choose Draw, Tap, Measure, Add marker or Place Anchor, so you can use the map.
 - **Playback bar**: play, preview speed, the clock and a slider to move the playhead. **Timeline** opens the full timeline, as a **List** at first: tap an event to jump to it. **Lanes** is still there, though dragging bars is easier on a bigger screen.
@@ -743,6 +744,23 @@ Tap an issue to select what it's about. "No issues. Ready to export." means you'
 - **Drafts** save automatically in this browser. Use **Drafts** to switch between Scenarios, start a **New Scenario**, or delete old ones. Drafts don't move between browsers or devices, and clearing the browser's site data deletes them.
 - **Export zip** downloads `<name>.zip` containing `scenario.yaml`. This is the file to keep, back up, email or put in a shared drive.
 - **Open zip** loads an exported Scenario back into the Builder as a draft, to edit it again.
+- **Export KML** downloads `<name>.kml`: a drawing of the Scenario for Google Earth, ATAK, WinTAK or a GIS tool. Use it for briefings, for planning maps, or to check the Scenario over satellite imagery. The Presenter app can't play a KML file; keep the zip for that.
+
+### What the KML holds
+
+| Folder | What's in it |
+|---|---|
+| **Actor Paths** | Each Actor's Path as a line in its Side's colour (or its symbol's colour). Air Actors' lines are drawn at their altitude. |
+| **Actor movement** | Each Actor as a timed track (`gx:Track`). In Google Earth, drag the time slider to watch the Actors move at their real speeds, with waits, orbits and Followers. A looping Path holds one lap. |
+| **Markers** | Each Marker as a point with its remarks. |
+| **Routes** | Each Route as a line, with its named checkpoints (and SP and VDO at the ends). |
+| **Shapes** | Circles, rectangles and polygons as filled areas; lines as lines. A circle is drawn as a 72-sided polygon. |
+
+Times in the file count from the moment you export it, as if the Run started then. Markers, Routes and Shapes appear and disappear on the time slider at their times. Alerts, Chat Messages and Cues aren't in the KML: they only mean something during a Run.
+
+If the draft has errors under **Issues**, the KML still saves, but without the **Actor movement** folder.
+
+On the tablet, **Export KML** asks where to save the file, as **Save zip** does. To see it in ATAK, use **Import → Local SD** and choose the file.
 
 To play the Scenario, open the Presenter app on the tablet and tap **Import Scenario (.zip)**. Then:
 

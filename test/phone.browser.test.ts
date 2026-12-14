@@ -132,6 +132,16 @@ describe.skipIf(!playwright)("the Builder on a phone", () => {
     expect(await page.evaluate(() => document.body.classList.contains("phone"))).toBe(false);
     expect(await page.locator("#phone-nav").isVisible()).toBe(false);
     expect(await page.locator("aside .tabs").isVisible()).toBe(true);
+    // The header's buttons all fit beside the name.
+    expect(await page.evaluate(() => {
+      const bar = document.querySelector("header .toolbar")!;
+      return bar.scrollWidth <= bar.clientWidth + 1 && bar.getBoundingClientRect().right <= window.innerWidth;
+    })).toBe(true);
+    // Export KML saves a .kml file of the draft.
+    const [download] = await Promise.all([page.waitForEvent("download"), page.click("#export-kml")]);
+    expect(download.suggestedFilename()).toMatch(/\.kml$/);
+    const kml = readFileSync(await download.path(), "utf8");
+    expect(kml).toContain("<kml xmlns=\"http://www.opengis.net/kml/2.2\"");
     await context.close();
   }, 60_000);
 });

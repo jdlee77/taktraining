@@ -22,6 +22,7 @@ import { fallbackType, iconAt, ICONS, ICONSET_FILE, iconsetPath, searchIcons, ty
 import { makeIconsetZip } from "./iconset-png.ts";
 import { showNotices } from "../notices-ui.ts";
 import { findIssues, type Issue } from "./issues.ts";
+import { draftToKml, KML_TYPE } from "./kml.ts";
 import { addImported, ImportError, readGeoFile, type Imported, type LinesAs } from "./importer.ts";
 import { DEFAULT_ROUTING, RoadError, snapToRoads, type RoadProfile } from "./roads.ts";
 import { closestOnSegment, simplify } from "./simplify.ts";
@@ -2765,16 +2766,16 @@ const warningsNote = () => (issues.length ? ` (${issues.length} warning${issues.
  * Saves a file: a download in a browser; in the app (a WebView can't download), the
  * app asks where to save it. Returns where it went, or null if it didn't.
  */
-async function saveBytes(name: string, bytes: Uint8Array): Promise<string | null> {
+async function saveBytes(name: string, bytes: Uint8Array, type = "application/zip"): Promise<string | null> {
   if (IN_APP) {
     try {
-      return await appBridge().saveFile(name, bytes, "application/zip");
+      return await appBridge().saveFile(name, bytes, type);
     } catch (err) {
       toast((err as Error).message, true);
       return null;
     }
   }
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/zip" }));
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
   const a = h("a", { href: url, download: name });
   document.body.append(a);
   a.click();
@@ -2807,6 +2808,20 @@ $("export").addEventListener("click", async () => {
       : `Exported ${saved}${warningsNote()}. In the Presenter app, tap Import Scenario (.zip).${iconsetReminder()}`);
   } catch (err) {
     toast(`Couldn't export: ${(err as Error).message}`, true);
+  }
+});
+
+// A drawing of the Scenario for Google Earth, ATAK and GIS tools, not one the Presenter plays.
+$("export-kml").addEventListener("click", async () => {
+  try {
+    const timed = preview !== null;
+    const saved = await saveBytes(`${folderName(draft)}.kml`, new TextEncoder().encode(draftToKml(draft)), KML_TYPE);
+    if (!saved) return;
+    toast(timed
+      ? `Saved ${saved}. Open it in Google Earth and use the time slider to watch the Actors move; times count from now as the start of the Run.`
+      : `Saved ${saved}, without Actor movement: fix the errors under Issues for timed tracks.`);
+  } catch (err) {
+    toast(`Couldn't export KML: ${(err as Error).message}`, true);
   }
 });
 

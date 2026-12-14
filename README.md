@@ -49,7 +49,7 @@ Every Run is published into a read-only **Data Sync** that Participants subscrib
 - 🤖 **Optional Claude assistant**: describe the Scenario in your own words and Claude asks the follow-up questions, using your own Anthropic API key.
 - 🚒 **Fire and incident iconset**: 38 original icons (engines, tenders, crews, dozers, helitack, ICP, staging, helispots…) that fall back to standard symbols where the iconset isn't installed.
 - 🛣️ **Snap to roads**, **orbits** for aircraft and drones, **convoys and flights**, pinned arrival times and altitude.
-- 📥 **Import KML, KMZ and GPX**, including recorded tracks that replay at their recorded speeds.
+- 📥 **Import KML, KMZ and GPX**, including recorded tracks that replay at their recorded speeds, and **export KML** with timed Actor tracks for Google Earth's time slider.
 - ⏯️ **Preview before you play**: a timeline with lanes, a playhead and Cues, and an Issues list that catches problems before export.
 
 ## Screenshots
@@ -92,7 +92,7 @@ Use it at **https://jdlee77.github.io/taktraining/**, or offline: open `builder.
 | **Followers**: convoys and flights that stay a set distance behind a leader | **Preview** with alerts glowing red and Chat Messages over the map |
 | **Markers, Routes and Shapes** that appear and disappear at set times | **Measure** distances and bearings |
 | **Alerts** (911, Ring The Bell, In Contact, Geo-fence Breached) and **Chat Messages** | **Issues**: errors that block export, and warnings |
-| **Import** from KML, KMZ (including ATAK exports) and GPX | **Export zip** for the Presenter app; **Open zip** to edit it again |
+| **Import** from KML, KMZ (including ATAK exports) and GPX | **Export zip** for the Presenter app; **Open zip** to edit it again; **Export KML** for Google Earth and ATAK |
 
 **On a phone** the map fills the screen, the panels slide up from a tab bar at the bottom, and the header's buttons move into a ⋯ menu. See [On a phone](docs/user-guide.md#on-a-phone).
 
@@ -268,13 +268,14 @@ The workflow refuses a tag that doesn't match `versionName`. Running it by hand 
 
 ## Project status
 
-**Not built yet:** KML export from the Builder, saved Anchor locations, onboarding for Participants, the Embedded Server, and recording Scenarios.
+**Not built yet:** saved Anchor locations, onboarding for Participants, the Embedded Server, and recording Scenarios.
 
 **Not yet checked on a real TAK Server or tablet.** The engine, console and Data Sync calls are tested against stand-in servers. The Android native code (enrollment, keystore, TLS, saving files, the back button) compiles, but hasn't run on a device yet. In particular, check that:
 
 - Chat Messages sent into a Data Sync show up in ATAK's All Chat Rooms;
 - Routes and Shapes draw as expected;
-- ATAK, WinTAK and CloudTAK import the TAK Training iconset and draw its icons, with the standard symbol where it isn't installed.
+- ATAK, WinTAK and CloudTAK import the TAK Training iconset and draw its icons, with the standard symbol where it isn't installed;
+- the Builder's KML export opens in ATAK (Import → Local SD) as well as in Google Earth.
 
 ## License
 
